@@ -15,6 +15,23 @@
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
       }
+    },
+    "./split": {
+      "import": {
+        "types": "./dist/split.d.mts",
+        "default": "./dist/split.mjs"
+      },
+      "require": {
+        "types": "./dist/split.d.ts",
+        "default": "./dist/split.js"
+      }
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "split": [
+        "./dist/split.d.ts"
+      ]
     }
   },
   "files": [
@@ -52,6 +69,18 @@
   "engines": {
     "node": ">=20"
   },
+  "peerDependencies": {
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "*"
+  },
+  "peerDependenciesMeta": {
+    "pdf-lib": {
+      "optional": true
+    },
+    "pdfjs-dist": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.0",
     "@types/node": "^25.2.1",
@@ -59,6 +88,8 @@
     "dotenv": "^17.2.4",
     "eslint": "^9.39.2",
     "msw": "^2.12.8",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^5.4.296",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.54.0",

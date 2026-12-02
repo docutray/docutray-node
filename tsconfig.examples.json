@@ -5,7 +5,7 @@
     "rootDir": ".",
     "declaration": false,
     "declarationMap": false,
-    "paths": { "docutray": ["./src/index.ts"] }
+    "paths": { "docutray": ["./src/index.ts"], "docutray/split": ["./src/split/index.ts"] }
   },
   "include": ["examples/*.ts"]
 }

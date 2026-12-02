@@ -7,11 +7,12 @@ import { Identify } from './resources/identify.js';
 import { DocumentTypes } from './resources/document-types.js';
 import { Steps } from './resources/steps.js';
 import { KnowledgeBases } from './resources/knowledge-bases.js';
+import { Split } from './resources/split.js';
 
 /**
  * DocuTray API client for document processing operations.
  *
- * Provides access to OCR conversion, document identification, document types,
+ * Provides access to OCR conversion, document identification, split, document types,
  * processing steps, and knowledge bases through resource properties.
  *
  * @example
@@ -31,6 +32,8 @@ export class DocuTray {
   readonly convert: Convert;
   /** Resource for identifying document types from images. */
   readonly identify: Identify;
+  /** Resource for splitting a file with several documents into typed segments. */
+  readonly split: Split;
   /** Resource for listing and inspecting document type definitions. */
   readonly documentTypes: DocumentTypes;
   /** Resource for running predefined processing steps. */
@@ -71,6 +74,7 @@ export class DocuTray {
 
     this.convert = new Convert(this._client);
     this.identify = new Identify(this._client);
+    this.split = new Split(this._client);
     this.documentTypes = new DocumentTypes(this._client);
     this.steps = new Steps(this._client);
     this.knowledgeBases = new KnowledgeBases(this._client);

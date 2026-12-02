@@ -236,6 +236,96 @@ for (const alt of result.alternatives ?? []) {
 }
 ```
 
+### Split
+
+Split a file that holds several documents (a scanned bundle of invoices and
+receipts, a photo of three receipts) into typed **segments**: one per document,
+with its page range, its document type among your candidates (or `otro` for
+pages that match none) and, in beta, the **regions** where it sits on each
+page. Split is asynchronous only and does not extract data.
+
+```typescript
+const split = await client.split.create({
+  file: readFileSync('bundle.pdf'),
+  filename: 'bundle.pdf',
+  documentTypeCodeOptions: ['factura', 'boleta'], // 1 to 20 codes, without 'otro'
+  documentMetadata: { batch: '2026-12-01' },      // optional, up to 64 KB, echoed back
+});
+
+const result = await split.wait(); // resolves on SUCCESS and on FAILED; waits up to 30 min by default
+if (result.status === 'SUCCESS') {
+  for (const segment of result.segments ?? []) {
+    console.log(segment.index, segment.document_type.code, segment.pages, segment.flags.multiple_documents_on_page);
+  }
+} else {
+  console.error(result.error);
+}
+
+// Elsewhere (for example in a SPLIT_COMPLETED webhook handler):
+const status = await client.split.getStatus(splitId);
+const final = await client.split.wait(splitId, { pollInterval: 2000 });
+```
+
+`wait()` waits up to **30 minutes** by default (`SPLIT_POLL_TIMEOUT`; pass
+`{ timeout }` in milliseconds to change it), much longer than for conversions:
+a split of 100 pages runs its calls one after another and can take over 25
+minutes. **A timeout does not cancel the split**: it keeps running on the server.
+Resume with `client.split.wait(splitId)`; never call `create()` again for the
+same file, which starts (and bills) a second split. With `file`, the values of
+`documentMetadata` must be primitives (nested ones need `url` or `base64`).
+`pages` are 1-based and inclusive, and two consecutive segments can
+share their border page. Each region is `{ page, box: { x0, y0, x1, y1 } }`, with
+coordinates from 0 to 1 on the page as displayed, without margin; `regions` is
+`null` when no location is known. See the
+[split guide](https://docs.docutray.com/docs/guides/split) for the details.
+
+#### Crop each segment and convert it
+
+`docutray/split` turns a segment into its own file, ready for `convert`. It needs
+two optional dependencies (pdf.js brings its own `@napi-rs/canvas`):
+
+```bash
+npm install pdf-lib pdfjs-dist@^5.4
+```
+
+pdfjs-dist is an optional peer dependency with range `*`, so a project that
+pins pdfjs-dist 4 (for example through react-pdf 9) can still install the SDK;
+`cropSegment()` checks for pdfjs-dist 5 when it runs.
+
+```typescript
+import { cropSegment } from 'docutray/split';
+
+const file = readFileSync('bundle.pdf');
+for (const segment of result.segments ?? []) {
+  if (segment.document_type.code === 'otro') continue; // nothing to extract
+  const crop = await cropSegment(file, segment, { filename: 'bundle.pdf' });
+  await client.convert.runAsync({
+    file: crop.content,
+    filename: crop.filename, // segment-<index>-<code>.pdf or .png
+    documentTypeCode: segment.document_type.code,
+    documentMetadata: { split_id: result.split_id, segment_index: segment.index },
+  });
+}
+```
+
+- Without regions, or when every region is a whole page, a PDF segment becomes a
+  new PDF with its pages, copied without rendering; an image is returned as-is.
+- Otherwise each region is cropped with a 2 % margin per side (`margin` option),
+  after rendering PDF pages at 200 dpi (`dpi` option) or applying an image's
+  EXIF orientation. One region gives a PNG; several pieces give a PDF with one
+  page per piece. A page without a region goes whole.
+- A PDF with only an owner password (which Docutray accepts) cannot be copied
+  by pdf-lib, so its pages are rendered.
+- A TIFF with partial regions is returned whole, with `crop.warning` set:
+  `@napi-rs/canvas` does not decode TIFF.
+- `expandBox()` and `segmentPieces()` are exported for your own cropping code.
+
+Without the optional dependencies, `docutray/split` still imports, and a crop
+that needs them rejects with a `DocuTrayError` that says what to install.
+
+Type split webhook bodies with `SplitWebhookPayload` (`SPLIT_STARTED`,
+`SPLIT_COMPLETED`, `SPLIT_FAILED`).
+
 ### Document Types
 
 List and retrieve document type definitions.

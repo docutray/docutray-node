@@ -32,6 +32,7 @@ export type {
   ConversionWebhookPayload,
   IdentificationWebhookPayload,
   StepWebhookPayload,
+  SplitWebhookPayload,
 } from './webhook.js';
 
 // Convert types
@@ -66,6 +67,24 @@ export {
   isIdentificationSuccess,
   isIdentificationError,
 } from './identify.js';
+
+// Split types
+export type {
+  SplitStatusType,
+  SplitConfidenceLevel,
+  SplitBox,
+  SplitRegion,
+  SplitSegmentDocumentType,
+  SplitSegment,
+  SplitEnqueued,
+  SplitStatus,
+  SplitParams,
+} from './split.js';
+export {
+  isSplitComplete,
+  isSplitSuccess,
+  isSplitFailed,
+} from './split.js';
 
 // Document type types
 export type {
