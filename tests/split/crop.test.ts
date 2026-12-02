@@ -170,6 +170,19 @@ describe('cropSegment() — PDF', { timeout: 30_000 }, () => {
     expect(dark).toBeGreaterThan(100);
   });
 
+  it('renders filled form fields', async () => {
+    const file = readFileSync(new URL('filled-form.pdf', FIXTURES));
+    const crop = await cropSegment(file, segment([1, 1], [{ page: 1, box: { x0: 0, y0: 0, x1: 0.99, y1: 0.99 } }]));
+    const image = await loadImage(crop.content);
+    const canvas = createCanvas(image.width, image.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
+    let dark = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i]! < 128) dark++;
+    expect(dark).toBeGreaterThan(100);
+  });
+
   it('rejects a page outside the file', async () => {
     const file = await textPdf(['Only']);
     await expect(cropSegment(file, segment([1, 2], null))).rejects.toThrow('The file has 1 pages; the segment asks for page 2');

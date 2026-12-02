@@ -203,31 +203,41 @@ export async function cropSegment(
     );
   }
 
+  // One piece at a time: render (or decode) its page, crop it, encode it and,
+  // for a PDF result, embed it before the next one, so a 20-page segment never
+  // holds every rendered page in memory.
   const { createCanvas } = loadCanvas();
-  const pages = isPdf ? await renderPdfPages(bytes, [...new Set(pieces.map((piece) => piece.page))], dpi) : await decodeImage(bytes);
-  const images = pieces.map(({ page, box }) => {
-    const source = pages.get(page)!;
-    if (box === null) return source;
-    const { x0, y0, x1, y1 } = expandBox(box, margin);
-    const left = Math.round(x0 * source.width);
-    const top = Math.round(y0 * source.height);
-    const width = Math.max(1, Math.round(x1 * source.width) - left);
-    const height = Math.max(1, Math.round(y1 * source.height) - top);
-    const canvas = createCanvas(width, height);
-    canvas.getContext('2d').drawImage(source, left, top, width, height, 0, 0, width, height);
-    return canvas;
-  });
-
-  if (images.length === 1) return result(images[0]!.toBuffer('image/png'), 'image/png', 'rendered');
-  const { PDFDocument } = await loadPdfLib();
-  const output = await PDFDocument.create();
-  for (const image of images) {
-    const png = await output.embedPng(image.toBuffer('image/png'));
-    const width = (image.width * 72) / dpi;
-    const height = (image.height * 72) / dpi;
-    output.addPage([width, height]).drawImage(png, { x: 0, y: 0, width, height });
+  const single = pieces.length === 1;
+  const pdfLib = single ? null : await loadPdfLib();
+  const output = pdfLib ? await pdfLib.PDFDocument.create() : null;
+  const source: PageSource = isPdf ? await openPdfForRendering(bytes, dpi) : await imageSource(bytes);
+  try {
+    if (isPdf) assertPages([...new Set(pieces.map((piece) => piece.page))], source.pageCount);
+    let current = null as { page: number; canvas: Canvas } | null;
+    for (const { page, box } of pieces) {
+      if (current?.page !== page) current = { page, canvas: await source.render(page) };
+      const rendered = current.canvas;
+      let image = rendered;
+      if (box !== null) {
+        const { x0, y0, x1, y1 } = expandBox(box, margin);
+        const left = Math.round(x0 * rendered.width);
+        const top = Math.round(y0 * rendered.height);
+        const width = Math.max(1, Math.round(x1 * rendered.width) - left);
+        const height = Math.max(1, Math.round(y1 * rendered.height) - top);
+        image = createCanvas(width, height);
+        image.getContext('2d').drawImage(rendered, left, top, width, height, 0, 0, width, height);
+      }
+      const png = await image.encode('png');
+      if (!output) return result(png, 'image/png', 'rendered');
+      const embedded = await output.embedPng(png);
+      const width = (image.width * 72) / dpi;
+      const height = (image.height * 72) / dpi;
+      output.addPage([width, height]).drawImage(embedded, { x: 0, y: 0, width, height });
+    }
+  } finally {
+    await source.close();
   }
-  return result(await output.save(), 'application/pdf', 'rendered');
+  return result(await output!.save(), 'application/pdf', 'rendered');
 }
 
 async function toBytes(file: CropInput): Promise<Uint8Array> {
@@ -270,10 +280,24 @@ function missingDependencies(cause: unknown): DocuTrayError {
   return error;
 }
 
+function withCause(message: string, cause: unknown): DocuTrayError {
+  const detail = cause instanceof Error ? cause.message : String(cause);
+  const error = new DocuTrayError(`${message}: ${detail}`);
+  (error as Error & { cause?: unknown }).cause = cause;
+  return error;
+}
+
 type PdfLib = typeof import('pdf-lib');
 type Pdfjs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
 type NapiCanvas = typeof import('@napi-rs/canvas');
 type Canvas = import('@napi-rs/canvas').Canvas;
+
+/** Pages to crop from: a PDF rendered with pdf.js, or a decoded image (page 1). */
+interface PageSource {
+  pageCount: number;
+  render(page: number): Promise<Canvas>;
+  close(): Promise<void>;
+}
 
 async function loadPdfLib(): Promise<PdfLib> {
   try {
@@ -283,17 +307,37 @@ async function loadPdfLib(): Promise<PdfLib> {
   }
 }
 
+/**
+ * pdfjs-dist is not a declared peer dependency (a project that pins pdfjs-dist
+ * 4, for example through react-pdf 9, could not install the SDK): its version
+ * is checked here instead.
+ */
 async function loadPdfjs(): Promise<Pdfjs> {
+  let version: string;
+  try {
+    version = (pdfjsRequire()('pdfjs-dist/package.json') as { version: string }).version;
+  } catch (error) {
+    if (error instanceof DocuTrayError) throw error;
+    throw missingDependencies(error);
+  }
+  if (Number.parseInt(version, 10) < 5) {
+    throw new DocuTrayError(
+      `docutray/split needs pdfjs-dist 5.x and found ${version} (pdfjs-dist 4 renders with another canvas): ${INSTALL_HINT}`,
+    );
+  }
   try {
     return await import('pdfjs-dist/legacy/build/pdf.mjs');
   } catch (error) {
-    throw missingDependencies(error);
+    throw withCause('docutray/split could not load pdfjs-dist', error);
   }
 }
 
-/** `require` resolved from pdfjs-dist, or `null` when it is not installed. */
+/**
+ * `require` resolved from pdfjs-dist. Built from the file path, not from a
+ * `file:` URL, so a path with `#` or `%` still resolves.
+ */
 function pdfjsRequire(): NodeRequire {
-  const own = createRequire(import.meta.url);
+  const own = createRequire(typeof __filename === 'string' ? __filename : import.meta.url);
   try {
     return createRequire(own.resolve('pdfjs-dist/package.json'));
   } catch (error) {
@@ -307,41 +351,74 @@ function pdfjsRequire(): NodeRequire {
  * copy (mixing two versions breaks rendering).
  */
 function loadCanvas(): NapiCanvas {
+  const require = pdfjsRequire();
   try {
-    return pdfjsRequire()('@napi-rs/canvas') as NapiCanvas;
+    return require('@napi-rs/canvas') as NapiCanvas;
   } catch (error) {
-    if (error instanceof DocuTrayError) throw error;
-    throw missingDependencies(error);
+    throw withCause(
+      'docutray/split could not load @napi-rs/canvas, which pdfjs-dist 5.x installs as an optional dependency ' +
+        '(reinstall pdfjs-dist on this platform, without --omit=optional)',
+      error,
+    );
   }
 }
 
-/** Folder of the pdf.js standard fonts, for PDFs that do not embed theirs. */
-function standardFontDataUrl(): string {
+/** A folder of pdfjs-dist, as a path with a trailing slash. */
+function pdfjsFolder(name: string): string {
   const packageJson = pdfjsRequire().resolve('pdfjs-dist/package.json');
-  return `${packageJson.slice(0, -'package.json'.length)}standard_fonts/`;
+  return `${packageJson.slice(0, -'package.json'.length)}${name}/`;
 }
 
-/** A new PDF with these pages, or `null` when pdf-lib cannot copy them because the PDF is encrypted. */
+/**
+ * A new PDF with these pages, or `null` when pdf-lib cannot copy them: the PDF
+ * is encrypted, or pdf-lib fails to parse or copy it (pdf.js, more tolerant,
+ * renders it instead).
+ */
 async function copyPdfPages(bytes: Uint8Array, pages: number[]): Promise<Uint8Array | null> {
   const { PDFDocument } = await loadPdfLib();
-  const source = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  let source: Awaited<ReturnType<typeof PDFDocument.load>>;
+  try {
+    source = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  } catch {
+    return null;
+  }
   if (source.isEncrypted) return null; // its pages would be copied still encrypted, unreadable
   assertPages(pages, source.getPageCount());
-  const output = await PDFDocument.create();
-  for (const page of await output.copyPages(source, pages.map((page) => page - 1))) output.addPage(page);
-  return output.save();
+  try {
+    const output = await PDFDocument.create();
+    for (const page of await output.copyPages(source, pages.map((page) => page - 1))) output.addPage(page);
+    return await output.save();
+  } catch {
+    return null;
+  }
 }
 
-/** The pages as displayed (rotation and crop box applied), rendered at `dpi`. */
-async function renderPdfPages(bytes: Uint8Array, pages: number[], dpi: number): Promise<Map<number, Canvas>> {
-  const { getDocument } = await loadPdfjs();
+/** A PDF opened with pdf.js; each page is rendered as displayed at `dpi`. */
+async function openPdfForRendering(bytes: Uint8Array, dpi: number): Promise<PageSource> {
+  const { AnnotationMode, getDocument } = await loadPdfjs();
   const { createCanvas } = loadCanvas();
-  // pdf.js takes ownership of the buffer it gets: hand it a copy.
-  const pdf = await getDocument({ data: new Uint8Array(bytes), standardFontDataUrl: standardFontDataUrl(), verbosity: 0 }).promise;
+  // pdf.js takes ownership of the buffer it gets: hand it a copy. The asset
+  // folders let it render PDFs without embedded fonts, CJK text (CMaps), JPEG
+  // 2000 images (wasm) and ICC colors.
+  const task = getDocument({
+    data: new Uint8Array(bytes),
+    standardFontDataUrl: pdfjsFolder('standard_fonts'),
+    cMapUrl: pdfjsFolder('cmaps'),
+    cMapPacked: true,
+    wasmUrl: pdfjsFolder('wasm'),
+    iccUrl: pdfjsFolder('iccs'),
+    verbosity: 0,
+  });
+  let pdf: Awaited<typeof task.promise>;
   try {
-    assertPages(pages, pdf.numPages);
-    const rendered = new Map<number, Canvas>();
-    for (const page of pages) {
+    pdf = await task.promise;
+  } catch (error) {
+    await task.destroy().catch(() => undefined);
+    throw withCause('pdf.js could not open the PDF to render it', error);
+  }
+  return {
+    pageCount: pdf.numPages,
+    async render(page) {
       const pdfPage = await pdf.getPage(page);
       const viewport = pdfPage.getViewport({ scale: dpi / 72 });
       const canvas = createCanvas(Math.round(viewport.width), Math.round(viewport.height));
@@ -349,22 +426,29 @@ async function renderPdfPages(bytes: Uint8Array, pages: number[], dpi: number): 
         canvas: canvas as unknown as HTMLCanvasElement,
         canvasContext: canvas.getContext('2d') as unknown as CanvasRenderingContext2D,
         viewport,
+        // Draw filled form fields (and other stored annotation values) into the page.
+        annotationMode: AnnotationMode.ENABLE_STORAGE,
       }).promise;
-      rendered.set(page, canvas);
-    }
-    return rendered;
-  } finally {
-    await pdf.destroy();
-  }
+      pdfPage.cleanup();
+      return canvas;
+    },
+    close: () => pdf.destroy(),
+  };
 }
 
 /** An image as displayed (EXIF orientation applied), as page 1. */
-async function decodeImage(bytes: Uint8Array): Promise<Map<number, Canvas>> {
+async function imageSource(bytes: Uint8Array): Promise<PageSource> {
   const { createCanvas, loadImage } = loadCanvas();
   const image = await loadImage(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-  const canvas = createCanvas(image.width, image.height);
-  canvas.getContext('2d').drawImage(image, 0, 0);
-  return new Map([[1, canvas]]);
+  return {
+    pageCount: 1,
+    async render() {
+      const canvas = createCanvas(image.width, image.height);
+      canvas.getContext('2d').drawImage(image, 0, 0);
+      return canvas;
+    },
+    close: async () => undefined,
+  };
 }
 
 function assertPages(pages: number[], pageCount: number): void {
