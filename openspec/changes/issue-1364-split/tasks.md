@@ -8,7 +8,7 @@
 ## 2. Crop helper
 
 - [x] 2.1 `src/split/index.ts`: `expandBox()`, `segmentPieces()`, `cropSegment()` with content-type detection, page copy, rendering, region crop, encrypted PDFs and TIFF fallback.
-- [x] 2.2 Optional peer dependencies loaded lazily, with a `DocuTrayError` naming what to install; canvas resolved from pdfjs-dist.
+- [x] 2.2 Optional dependencies loaded lazily, with a `DocuTrayError` naming what to install; pdfjs-dist 5 checked at runtime; canvas resolved from pdfjs-dist.
 - [x] 2.3 tsup entry, `exports["./split"]`, `typesVersions`; attw green for both entry points.
 
 ## 3. Tests and docs
