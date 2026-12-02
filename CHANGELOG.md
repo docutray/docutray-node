@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SPLIT_POLL_TIMEOUT`: split `wait()` waits up to 30 minutes by default (conversions keep `POLL_TIMEOUT`, 5 minutes): a 100-page split can take over 25 minutes. A timeout does not cancel the split; resume with `client.split.wait(splitId)`.
 - Repeated candidate codes are removed before the 20-code limit and the deduplicated list is sent; with `file`, nested `documentMetadata` values are rejected locally (the API accepts only primitives in multipart).
 - `cropSegment()` renders filled form fields, CJK text (CMaps), JPEG 2000 images and ICC colors; renders, crops and embeds one piece at a time; falls back to rendering when pdf-lib cannot parse or copy a PDF; and resolves pdfjs-dist from a path with `#`. In CommonJS, `docutray/split` shares `DocuTrayError` with `docutray`, so `instanceof` works.
-- Only `pdf-lib` is an optional peer dependency: pdfjs-dist 5 is checked at runtime, so a project that pins pdfjs-dist 4 can still install the SDK.
+- `pdf-lib` (`^1.17.1`) and `pdfjs-dist` (`*`) are optional peer dependencies, so Yarn PnP and pnpm resolve them for `docutray/split`; pdfjs-dist 5 is checked at runtime, so a project that pins pdfjs-dist 4 can still install the SDK.
 
 ### Known issues
 

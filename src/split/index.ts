@@ -308,11 +308,13 @@ async function loadPdfLib(): Promise<PdfLib> {
 }
 
 /**
- * pdfjs-dist is not a declared peer dependency (a project that pins pdfjs-dist
- * 4, for example through react-pdf 9, could not install the SDK): its version
- * is checked here instead.
+ * pdfjs-dist is an optional peer with range `*` (so Yarn PnP and the pnpm
+ * virtual store let docutray/split resolve it, and a project that pins
+ * pdfjs-dist 4, for example through react-pdf 9, can still install the SDK):
+ * its version is checked here instead. Before the canvas, which pdfjs-dist 4
+ * does not bring.
  */
-async function loadPdfjs(): Promise<Pdfjs> {
+function assertPdfjsVersion(): void {
   let version: string;
   try {
     version = (pdfjsRequire()('pdfjs-dist/package.json') as { version: string }).version;
@@ -325,6 +327,11 @@ async function loadPdfjs(): Promise<Pdfjs> {
       `docutray/split needs pdfjs-dist 5.x and found ${version} (pdfjs-dist 4 renders with another canvas): ${INSTALL_HINT}`,
     );
   }
+}
+
+
+async function loadPdfjs(): Promise<Pdfjs> {
+  assertPdfjsVersion();
   try {
     return await import('pdfjs-dist/legacy/build/pdf.mjs');
   } catch (error) {
@@ -351,6 +358,7 @@ function pdfjsRequire(): NodeRequire {
  * copy (mixing two versions breaks rendering).
  */
 function loadCanvas(): NapiCanvas {
+  assertPdfjsVersion();
   const require = pdfjsRequire();
   try {
     return require('@napi-rs/canvas') as NapiCanvas;

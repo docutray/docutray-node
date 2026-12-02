@@ -288,8 +288,8 @@ two optional dependencies (pdf.js brings its own `@napi-rs/canvas`):
 npm install pdf-lib pdfjs-dist@^5.4
 ```
 
-pdfjs-dist is not declared as a peer dependency, so a project that pins
-pdfjs-dist 4 (for example through react-pdf 9) can still install the SDK;
+pdfjs-dist is an optional peer dependency with range `*`, so a project that
+pins pdfjs-dist 4 (for example through react-pdf 9) can still install the SDK;
 `cropSegment()` checks for pdfjs-dist 5 when it runs.
 
 ```typescript
