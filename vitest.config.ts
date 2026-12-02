@@ -12,6 +12,9 @@ export default defineConfig({
     setupFiles: ['tests/helpers/setup.ts'],
     coverage: {
       provider: 'v8',
+      // Source only: tests/split/dist.test.ts loads the built bundles, whose
+      // source maps would otherwise count their copies of src as uncovered.
+      include: ['src/**/*.ts'],
       thresholds: {
         lines: 80,
         branches: 80,

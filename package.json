@@ -70,14 +70,10 @@
     "node": ">=20"
   },
   "peerDependencies": {
-    "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^5.4.0"
+    "pdf-lib": "^1.17.1"
   },
   "peerDependenciesMeta": {
     "pdf-lib": {
-      "optional": true
-    },
-    "pdfjs-dist": {
       "optional": true
     }
   },
