@@ -80,6 +80,7 @@ export {
   Identify,
   Split,
   SPLIT_MAX_CANDIDATES,
+  SPLIT_POLL_TIMEOUT,
   DocumentTypes,
   Steps,
   KnowledgeBases,

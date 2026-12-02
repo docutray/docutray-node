@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { server, http, HttpResponse } from '../helpers/mock-server.js';
-import { Split } from '../../src/resources/split.js';
+import { Split, SPLIT_POLL_TIMEOUT } from '../../src/resources/split.js';
 import { APIClient } from '../../src/core/api-client.js';
 import { RawResponse } from '../../src/core/raw-response.js';
 import { DocuTrayError, PermissionDeniedError } from '../../src/core/error.js';
@@ -204,6 +204,31 @@ describe('Split', () => {
       const result = await createSplit().wait('split-1', { pollInterval: 1 });
       expect(isSplitFailed(result)).toBe(true);
       expect(result.error).toContain('valid entry');
+    });
+
+    it('waits up to 15 minutes by default', async () => {
+      vi.useFakeTimers();
+      try {
+        server.use(http.get(`${TEST_BASE_URL}/api/split-async/status/split-1`, () => HttpResponse.json(processing)));
+        const outcome = createSplit().wait('split-1').then(
+          () => 'resolved',
+          (error: Error) => error.message,
+        );
+        await vi.advanceTimersByTimeAsync(SPLIT_POLL_TIMEOUT - 10_000);
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(await outcome).toBe(`Polling timed out after ${SPLIT_POLL_TIMEOUT}ms`);
+        expect(SPLIT_POLL_TIMEOUT).toBe(900_000);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a FAILED split may carry error null and page_count null', async () => {
+      const failed: SplitStatus = { ...processing, page_count: null, status: 'FAILED', error: null, response_timestamp: null };
+      server.use(http.get(`${TEST_BASE_URL}/api/split-async/status/split-1`, () => HttpResponse.json(failed)));
+      const result = await createSplit().wait('split-1', { pollInterval: 1 });
+      expect(isSplitFailed(result)).toBe(true);
+      expect(result.error).toBeNull();
     });
 
     it('times out with APITimeoutError', async () => {

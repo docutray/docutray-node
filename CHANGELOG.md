@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Types `SplitStatus`, `SplitSegment`, `SplitRegion`, `SplitBox`, `SplitEnqueued`, `SplitParams` and friends; guards `isSplitComplete()`, `isSplitSuccess()`, `isSplitFailed()`; `SplitWebhookPayload` and the `SPLIT_STARTED`, `SPLIT_COMPLETED` and `SPLIT_FAILED` webhook event types.
 - `docutray/split` entry point: `cropSegment(file, segment)` returns the segment as its own file (PDF pages copied without rendering, or regions cropped with a 2 % margin as PNG or PDF), plus `expandBox()` and `segmentPieces()`. It needs the optional peer dependencies `pdf-lib` and `pdfjs-dist` (5.x); the core SDK still has no runtime dependencies.
 - `examples/split.ts`: split, crop and convert each segment.
+- `SPLIT_POLL_TIMEOUT`: split `wait()` waits up to 15 minutes by default (conversions keep `POLL_TIMEOUT`, 5 minutes).
+
+### Known issues
+
+- Preexisting, not changed by split: `ImageContentType` lists PNG, JPEG, TIFF, WebP and PDF but not GIF or BMP, which the API accepts (pass them as `filename` so the type is detected); and a `Buffer`/`ArrayBuffer` uploaded without `filename` or `contentType` is sent as `application/pdf`.
 
 ## [0.2.0] - 2026-10-28
 

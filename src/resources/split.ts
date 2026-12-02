@@ -12,6 +12,13 @@ import type { WaitOptions } from '../core/polling.js';
 /** Most candidates a split accepts. */
 export const SPLIT_MAX_CANDIDATES = 20;
 
+/**
+ * Default `timeout` of split `wait()`, in milliseconds (15 minutes). Longer
+ * than conversions (`POLL_TIMEOUT`): a split of 100 pages runs its 20-page
+ * calls one after another, up to ~115 s each.
+ */
+export const SPLIT_POLL_TIMEOUT = 900_000;
+
 /** @internal */
 type SplitEnqueuedWithWait = SplitEnqueued & {
   wait: (pollOptions?: WaitOptions<SplitStatus>) => Promise<SplitStatus>;
@@ -47,8 +54,9 @@ export class Split extends APIResource {
    * @param options - Per-request options.
    * @returns The queued split. `wait()` polls until `SUCCESS` or `FAILED` and
    *   resolves with that final status; it does not throw on `FAILED` (check
-   *   `status` and `error`). It rejects only on timeout (`APITimeoutError`) or
-   *   when a status request fails.
+   *   `status` and `error`). It rejects only on timeout (`APITimeoutError`,
+   *   after {@link SPLIT_POLL_TIMEOUT} = 15 minutes by default) or when a
+   *   status request fails.
    * @throws {@link DocuTrayError} if no source is given or the candidates are invalid.
    */
   async create(params: SplitParams, options?: Omit<RequestOptions, 'raw'>): Promise<SplitEnqueuedWithWait> {
@@ -77,7 +85,8 @@ export class Split extends APIResource {
    * a webhook handler that only has the `split_id`).
    *
    * @param splitId - The `split_id` of the split.
-   * @param pollOptions - Polling interval, timeout and status callback.
+   * @param pollOptions - Polling interval, timeout (default
+   *   {@link SPLIT_POLL_TIMEOUT}, 15 minutes) and status callback.
    * @param options - Per-request options for each status request.
    */
   async wait(
@@ -86,6 +95,7 @@ export class Split extends APIResource {
     options?: Omit<RequestOptions, 'raw'>,
   ): Promise<SplitStatus> {
     return waitForCompletion<SplitStatus>({
+      timeout: SPLIT_POLL_TIMEOUT,
       ...pollOptions,
       getStatus: () => this.getStatus(splitId, options),
       isComplete: isSplitComplete,
