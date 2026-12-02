@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
 ### Added
 
 - `client.split`: split a file with several documents into typed segments (docutray/docutray#1364). `create()` starts a split (`POST /api/split-async`, by file, URL or base64, with 1 to 20 candidate codes and optional `documentMetadata`) and returns `SplitEnqueued` plus `wait()`; `getStatus()` and `wait(splitId)` read and poll a split until `SUCCESS` or `FAILED`. Candidates are checked before sending (empty, more than 20, or `otro`).
