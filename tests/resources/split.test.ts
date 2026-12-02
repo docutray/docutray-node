@@ -148,6 +148,57 @@ describe('Split', () => {
       );
     });
 
+    it('removes repeated candidates before the 20-code limit and sends them deduplicated', async () => {
+      let body: { document_type_code_options?: string[] } = {};
+      server.use(
+        http.post(`${TEST_BASE_URL}/api/split-async`, async ({ request }) => {
+          body = (await request.json()) as typeof body;
+          return HttpResponse.json(enqueued, { status: 202 });
+        }),
+      );
+      const options = [...Array.from({ length: 20 }, (_, i) => `t${i}`), 't0', 't1'];
+      await createSplit().create({ url: 'https://example.com/a.pdf', documentTypeCodeOptions: options });
+      expect(body.document_type_code_options).toEqual(Array.from({ length: 20 }, (_, i) => `t${i}`));
+    });
+
+    it('rejects nested metadata with a file upload, before any request', async () => {
+      let called = false;
+      server.use(
+        http.post(`${TEST_BASE_URL}/api/split-async`, () => {
+          called = true;
+          return HttpResponse.json(enqueued, { status: 202 });
+        }),
+      );
+      await expect(
+        createSplit().create({
+          file: Buffer.from('%PDF-1.4'),
+          documentTypeCodeOptions: codes,
+          documentMetadata: { batch: { id: 1 }, ok: true },
+        }),
+      ).rejects.toThrow('nested: batch');
+      expect(called).toBe(false);
+    });
+
+    it('an explicit timeout: undefined keeps the 30-minute default', async () => {
+      vi.useFakeTimers();
+      try {
+        let polls = 0;
+        server.use(
+          http.get(`${TEST_BASE_URL}/api/split-async/status/split-1`, () =>
+            HttpResponse.json(++polls > 200 ? success : processing),
+          ),
+        );
+        const outcome = createSplit()
+          .wait('split-1', { timeout: undefined })
+          .then((s) => s.status, (error: Error) => error.message);
+        // 200 polls of 2 s = 400 s: past the 5-minute POLL_TIMEOUT of conversions.
+        await vi.advanceTimersByTimeAsync(402_000);
+        expect(await outcome).toBe('SUCCESS');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('requires a source', async () => {
       await expect(createSplit().create({ documentTypeCodeOptions: codes })).rejects.toThrow(DocuTrayError);
       await expect(createSplit().create({ documentTypeCodeOptions: codes })).rejects.toThrow('Must provide file, url, or base64');
@@ -206,7 +257,7 @@ describe('Split', () => {
       expect(result.error).toContain('valid entry');
     });
 
-    it('waits up to 15 minutes by default', async () => {
+    it('waits up to 30 minutes by default', async () => {
       vi.useFakeTimers();
       try {
         server.use(http.get(`${TEST_BASE_URL}/api/split-async/status/split-1`, () => HttpResponse.json(processing)));
@@ -217,7 +268,7 @@ describe('Split', () => {
         await vi.advanceTimersByTimeAsync(SPLIT_POLL_TIMEOUT - 10_000);
         await vi.advanceTimersByTimeAsync(20_000);
         expect(await outcome).toBe(`Polling timed out after ${SPLIT_POLL_TIMEOUT}ms`);
-        expect(SPLIT_POLL_TIMEOUT).toBe(900_000);
+        expect(SPLIT_POLL_TIMEOUT).toBe(1_800_000);
       } finally {
         vi.useRealTimers();
       }

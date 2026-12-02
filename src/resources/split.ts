@@ -13,11 +13,13 @@ import type { WaitOptions } from '../core/polling.js';
 export const SPLIT_MAX_CANDIDATES = 20;
 
 /**
- * Default `timeout` of split `wait()`, in milliseconds (15 minutes). Longer
- * than conversions (`POLL_TIMEOUT`): a split of 100 pages runs its 20-page
- * calls one after another, up to ~115 s each.
+ * Default `timeout` of split `wait()`, in milliseconds (30 minutes). Much
+ * longer than conversions (`POLL_TIMEOUT`): a split of 100 pages runs its
+ * 20-page calls one after another, each with a 300 s deadline on the server,
+ * plus the queue. A timeout does not cancel the split: resume with
+ * `split.wait(splitId)`, never with a second `create()` (billed again).
  */
-export const SPLIT_POLL_TIMEOUT = 900_000;
+export const SPLIT_POLL_TIMEOUT = 1_800_000;
 
 /** @internal */
 type SplitEnqueuedWithWait = SplitEnqueued & {
@@ -55,7 +57,8 @@ export class Split extends APIResource {
    * @returns The queued split. `wait()` polls until `SUCCESS` or `FAILED` and
    *   resolves with that final status; it does not throw on `FAILED` (check
    *   `status` and `error`). It rejects only on timeout (`APITimeoutError`,
-   *   after {@link SPLIT_POLL_TIMEOUT} = 15 minutes by default) or when a
+   *   after {@link SPLIT_POLL_TIMEOUT} = 30 minutes by default; the split keeps
+   *   running, resume with `wait(splitId)`) or when a
    *   status request fails.
    * @throws {@link DocuTrayError} if no source is given or the candidates are invalid.
    */
@@ -86,7 +89,7 @@ export class Split extends APIResource {
    *
    * @param splitId - The `split_id` of the split.
    * @param pollOptions - Polling interval, timeout (default
-   *   {@link SPLIT_POLL_TIMEOUT}, 15 minutes) and status callback.
+   *   {@link SPLIT_POLL_TIMEOUT}, 30 minutes) and status callback.
    * @param options - Per-request options for each status request.
    */
   async wait(
@@ -95,8 +98,9 @@ export class Split extends APIResource {
     options?: Omit<RequestOptions, 'raw'>,
   ): Promise<SplitStatus> {
     return waitForCompletion<SplitStatus>({
-      timeout: SPLIT_POLL_TIMEOUT,
       ...pollOptions,
+      // After the spread: an explicit `timeout: undefined` keeps the default.
+      timeout: pollOptions?.timeout ?? SPLIT_POLL_TIMEOUT,
       getStatus: () => this.getStatus(splitId, options),
       isComplete: isSplitComplete,
     });
@@ -111,11 +115,12 @@ export class Split extends APIResource {
 
   /** @internal */
   protected async _create<T>(params: SplitParams, options?: RequestOptions): Promise<T | RawResponse<T>> {
-    const { file, url, base64, contentType, filename, documentTypeCodeOptions, documentMetadata } = params;
-    assertCandidates(documentTypeCodeOptions);
+    const { file, url, base64, contentType, filename, documentMetadata } = params;
+    const documentTypeCodeOptions = checkCandidates(params.documentTypeCodeOptions);
     const path = '/api/split-async';
 
     if (file) {
+      if (documentMetadata) assertFlatMetadata(documentMetadata);
       const { formData } = prepareFileUpload(file, { filename, contentType });
       formData.append('document_type_code_options', JSON.stringify(documentTypeCodeOptions));
       if (documentMetadata) formData.append('document_metadata', JSON.stringify(documentMetadata));
@@ -132,12 +137,17 @@ export class Split extends APIResource {
 
 /**
  * Checks the candidates before sending: the API would answer 400 anyway, but
- * without spending a request (or uploading the file).
+ * without spending a request (or uploading the file). Repeats are removed
+ * first, as the API counts distinct codes, and the deduplicated list is sent.
  *
  * @internal
  */
-function assertCandidates(codes: unknown): void {
-  if (!Array.isArray(codes) || codes.length === 0) {
+function checkCandidates(input: unknown): string[] {
+  if (!Array.isArray(input)) {
+    throw new DocuTrayError('Must provide documentTypeCodeOptions with at least one document type code');
+  }
+  const codes = [...new Set(input as string[])];
+  if (codes.length === 0) {
     throw new DocuTrayError('Must provide documentTypeCodeOptions with at least one document type code');
   }
   if (codes.length > SPLIT_MAX_CANDIDATES) {
@@ -145,6 +155,24 @@ function assertCandidates(codes: unknown): void {
   }
   if (codes.includes('otro')) {
     throw new DocuTrayError("'otro' is implicit: do not include it in documentTypeCodeOptions");
+  }
+  return codes;
+}
+
+/**
+ * With a file upload (multipart) the API accepts only primitive metadata
+ * values; nested ones need `url` or `base64`.
+ *
+ * @internal
+ */
+function assertFlatMetadata(metadata: Record<string, unknown>): void {
+  const nested = Object.entries(metadata)
+    .filter(([, value]) => value !== null && typeof value === 'object')
+    .map(([key]) => key);
+  if (nested.length > 0) {
+    throw new DocuTrayError(
+      `With a file upload, documentMetadata values must be strings, numbers, booleans or null (nested: ${nested.join(', ')}). Send nested metadata with url or base64.`,
+    );
   }
 }
 

@@ -116,13 +116,16 @@ export interface SplitParams {
   /** Filename hint for content type detection. */
   filename?: string;
   /**
-   * 1 to 20 distinct candidate document type codes your organization can use.
-   * Do not include `'otro'`: it is always a candidate.
+   * 1 to 20 distinct candidate document type codes your organization can use
+   * (repeats are removed before sending). Do not include `'otro'`: it is
+   * always a candidate.
    */
   documentTypeCodeOptions: string[];
   /**
    * A JSON object returned as-is in the status and in the `SPLIT_*` webhooks,
-   * up to 64 KB serialized. The key `_split` is reserved.
+   * up to 64 KB serialized. The key `_split` is reserved. With `file`
+   * (multipart) its values must be strings, numbers, booleans or `null`;
+   * nested values need `url` or `base64`.
    */
   documentMetadata?: Record<string, unknown>;
 }

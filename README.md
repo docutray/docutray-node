@@ -252,7 +252,7 @@ const split = await client.split.create({
   documentMetadata: { batch: '2026-12-01' },      // optional, up to 64 KB, echoed back
 });
 
-const result = await split.wait(); // resolves on SUCCESS and on FAILED; waits up to 15 min by default
+const result = await split.wait(); // resolves on SUCCESS and on FAILED; waits up to 30 min by default
 if (result.status === 'SUCCESS') {
   for (const segment of result.segments ?? []) {
     console.log(segment.index, segment.document_type.code, segment.pages, segment.flags.multiple_documents_on_page);
@@ -266,10 +266,14 @@ const status = await client.split.getStatus(splitId);
 const final = await client.split.wait(splitId, { pollInterval: 2000 });
 ```
 
-`wait()` waits up to **15 minutes** by default (`SPLIT_POLL_TIMEOUT`; pass
-`{ timeout }` in milliseconds to change it), longer than for conversions: a
-split of 100 pages runs its calls one after another and can take several
-minutes. `pages` are 1-based and inclusive, and two consecutive segments can
+`wait()` waits up to **30 minutes** by default (`SPLIT_POLL_TIMEOUT`; pass
+`{ timeout }` in milliseconds to change it), much longer than for conversions:
+a split of 100 pages runs its calls one after another and can take over 25
+minutes. **A timeout does not cancel the split**: it keeps running on the server.
+Resume with `client.split.wait(splitId)`; never call `create()` again for the
+same file, which starts (and bills) a second split. With `file`, the values of
+`documentMetadata` must be primitives (nested ones need `url` or `base64`).
+`pages` are 1-based and inclusive, and two consecutive segments can
 share their border page. Each region is `{ page, box: { x0, y0, x1, y1 } }`, with
 coordinates from 0 to 1 on the page as displayed, without margin; `regions` is
 `null` when no location is known. See the
@@ -283,6 +287,10 @@ two optional dependencies (pdf.js brings its own `@napi-rs/canvas`):
 ```bash
 npm install pdf-lib pdfjs-dist@^5.4
 ```
+
+pdfjs-dist is not declared as a peer dependency, so a project that pins
+pdfjs-dist 4 (for example through react-pdf 9) can still install the SDK;
+`cropSegment()` checks for pdfjs-dist 5 when it runs.
 
 ```typescript
 import { cropSegment } from 'docutray/split';
