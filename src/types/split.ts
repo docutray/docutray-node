@@ -83,19 +83,19 @@ export interface SplitEnqueued {
 export interface SplitStatus {
   split_id: string;
   status: SplitStatusType;
-  /** Pages of the file. */
-  page_count: number;
+  /** Pages of the file (`null` if it was never counted). */
+  page_count: number | null;
   /** The candidates sent with the split (without the implicit `otro`). */
   document_type_code_options: string[];
   /** The `documentMetadata` sent with the split, as-is. */
   document_metadata: Record<string, unknown> | null;
   request_timestamp: string;
-  /** Present when the status is `SUCCESS` or `FAILED`. */
-  response_timestamp?: string;
+  /** Present when the status is `SUCCESS` or `FAILED` (`null` if not recorded). */
+  response_timestamp?: string | null;
   /** Present when the status is `SUCCESS`. */
   segments?: SplitSegment[];
-  /** Present when the status is `FAILED`. */
-  error?: string;
+  /** Present when the status is `FAILED` (`null` if no message was recorded). */
+  error?: string | null;
 }
 
 /**
@@ -141,7 +141,7 @@ export function isSplitSuccess(
   return status.status === 'SUCCESS';
 }
 
-/** Returns `true` if the split failed (its `error` is present). */
-export function isSplitFailed(status: SplitStatus): status is SplitStatus & { status: 'FAILED'; error: string } {
+/** Returns `true` if the split failed. Its `error` is usually set, but can be `null`. */
+export function isSplitFailed(status: SplitStatus): status is SplitStatus & { status: 'FAILED' } {
   return status.status === 'FAILED';
 }

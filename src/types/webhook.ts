@@ -129,8 +129,8 @@ export interface SplitWebhookPayload {
   split_id: string;
   /** `PROCESSING` on `SPLIT_STARTED`, `SUCCESS` on completed, `FAILED` on failed. */
   status: 'PROCESSING' | 'SUCCESS' | 'FAILED';
-  /** Pages of the file. */
-  page_count: number;
+  /** Pages of the file (`null` if it was never counted). */
+  page_count: number | null;
   /** The candidates sent with the split. */
   document_type_code_options: string[];
   /** Metadata sent with `documentMetadata`. */
@@ -139,10 +139,10 @@ export interface SplitWebhookPayload {
   request_timestamp: string;
   /** The original filename of the file. */
   original_filename?: string | null;
-  /** Timestamp when the split finished (completed and failed events). */
-  response_timestamp?: string;
+  /** Timestamp when the split finished (completed and failed events; `null` if not recorded). */
+  response_timestamp?: string | null;
   /** The segments (on `SPLIT_COMPLETED`). */
   segments?: SplitSegment[];
-  /** Error message (on `SPLIT_FAILED`). */
-  error?: string;
+  /** Error message (on `SPLIT_FAILED`; `null` if none was recorded). */
+  error?: string | null;
 }
