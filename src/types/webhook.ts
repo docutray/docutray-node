@@ -1,6 +1,7 @@
 import type { DocumentTypeMatch } from './identify.js';
 import type { ConversionStatusType } from './convert.js';
 import type { ConversionValidation, ValidationSummary } from './validation.js';
+import type { SplitSegment } from './split.js';
 
 /**
  * Webhook event types, sent in the `X-Docutray-Event` header.
@@ -14,7 +15,10 @@ export type WebhookEventType =
   | 'IDENTIFICATION_FAILED'
   | 'STEP_STARTED'
   | 'STEP_COMPLETED'
-  | 'STEP_FAILED';
+  | 'STEP_FAILED'
+  | 'SPLIT_STARTED'
+  | 'SPLIT_COMPLETED'
+  | 'SPLIT_FAILED';
 
 /**
  * Body of a conversion webhook (`CONVERSION_STARTED`, `CONVERSION_COMPLETED`,
@@ -111,4 +115,34 @@ export interface StepWebhookPayload {
   error?: string;
   /** Metadata sent with `documentMetadata`. */
   document_metadata?: Record<string, unknown>;
+}
+
+/**
+ * Body of a split webhook (`SPLIT_STARTED`, `SPLIT_COMPLETED`, `SPLIT_FAILED`):
+ * the fields of the split status plus `original_filename`.
+ *
+ * A webhook carries the data available when it is delivered: read
+ * `split.getStatus()` when you need the definitive result.
+ */
+export interface SplitWebhookPayload {
+  /** Identifier of the split (the `split_id` returned by `split.create()`). */
+  split_id: string;
+  /** `PROCESSING` on `SPLIT_STARTED`, `SUCCESS` on completed, `FAILED` on failed. */
+  status: 'PROCESSING' | 'SUCCESS' | 'FAILED';
+  /** Pages of the file. */
+  page_count: number;
+  /** The candidates sent with the split. */
+  document_type_code_options: string[];
+  /** Metadata sent with `documentMetadata`. */
+  document_metadata: Record<string, unknown> | null;
+  /** Timestamp when the split was requested. */
+  request_timestamp: string;
+  /** The original filename of the file. */
+  original_filename?: string | null;
+  /** Timestamp when the split finished (completed and failed events). */
+  response_timestamp?: string;
+  /** The segments (on `SPLIT_COMPLETED`). */
+  segments?: SplitSegment[];
+  /** Error message (on `SPLIT_FAILED`). */
+  error?: string;
 }
