@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `client.split`: split a file with several documents into typed segments (docutray/docutray#1364). `create()` starts a split (`POST /api/split-async`, by file, URL or base64, with 1 to 20 candidate codes and optional `documentMetadata`) and returns `SplitEnqueued` plus `wait()`; `getStatus()` and `wait(splitId)` read and poll a split until `SUCCESS` or `FAILED`. Candidates are checked before sending (empty, more than 20, or `otro`).
+- Types `SplitStatus`, `SplitSegment`, `SplitRegion`, `SplitBox`, `SplitEnqueued`, `SplitParams` and friends; guards `isSplitComplete()`, `isSplitSuccess()`, `isSplitFailed()`; `SplitWebhookPayload` and the `SPLIT_STARTED`, `SPLIT_COMPLETED` and `SPLIT_FAILED` webhook event types.
+- `docutray/split` entry point: `cropSegment(file, segment)` returns the segment as its own file (PDF pages copied without rendering, or regions cropped with a 2 % margin as PNG or PDF), plus `expandBox()` and `segmentPieces()`. It needs the optional peer dependencies `pdf-lib` and `pdfjs-dist` (5.x); the core SDK still has no runtime dependencies.
+- `examples/split.ts`: split, crop and convert each segment.
+
 ## [0.2.0] - 2026-10-28
 
 ### Breaking changes

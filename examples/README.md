@@ -22,6 +22,7 @@ Usage examples for the DocuTray Node.js SDK.
 |------|-------------|
 | `convert.ts` | Document conversion (file, URL, base64; sync and async with polling) |
 | `identify.ts` | Document type identification (file, URL, base64; sync and async) |
+| `split.ts` | Split a file into documents, crop each segment with `docutray/split` and convert it (needs `pdf-lib` and `pdfjs-dist`; takes the file and the candidate codes as arguments) |
 | `steps.ts` | Running predefined processing steps (file, URL, base64; async with polling) |
 | `document-types.ts` | Listing, retrieving, and validating document types |
 
