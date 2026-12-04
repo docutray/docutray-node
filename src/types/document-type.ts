@@ -130,6 +130,12 @@ export interface ValidationResult {
   errors: ValidationErrorInfo;
   /** Warning summary. */
   warnings: ValidationWarningInfo;
+  /**
+   * The UTC calendar day (`YYYY-MM-DD`) that `today` stood for in the rules:
+   * the `referenceDate` you passed, or the current UTC date without it.
+   * Absent on API deployments that predate the field.
+   */
+  referenceDate?: string;
 }
 
 /**
@@ -145,6 +151,16 @@ export interface DocumentTypeValidateParams {
    * `DSLValidationError`.
    */
   dslRules?: string | null;
+  /**
+   * The date that `today` stands for in the DSL rules, as a UTC calendar day
+   * (`YYYY-MM-DD`, e.g. `'2024-09-30'`). Omit to use the current UTC date.
+   *
+   * Sent as the `referenceDate` query parameter, never in the body, so it
+   * works with and without `dslRules`. The API rejects any other format
+   * (including `''`) with a `BadRequestError`. The date used is echoed in
+   * {@link ValidationResult.referenceDate}.
+   */
+  referenceDate?: string;
 }
 
 /**

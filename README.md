@@ -406,6 +406,24 @@ for (const issue of result.issues ?? []) {
 }
 ```
 
+Rules that use `today` (for example `field.issue_date dateBeforeOrEqual today`)
+compare against the current UTC date. Pass `referenceDate` (`YYYY-MM-DD`) to
+fix that date, e.g. to re-validate a historical document or make a test
+reproducible. It is sent as a query parameter, with or without `dslRules`, and
+the result echoes the date used. Any other format throws a `BadRequestError`.
+
+```typescript
+const asOf = await client.documentTypes.validate(
+  'YOUR_DOCUMENT_TYPE_ID',
+  { issue_date: '2024-09-15' },
+  { referenceDate: '2024-09-30' },
+);
+asOf.referenceDate;    // '2024-09-30' — the date `today` stood for
+```
+
+`data` can be any JSON value, including a root-level array (rules address its
+items with `field[*]`).
+
 Each `ValidationIssue` has `field` (path such as `items[1].amount`; `''` is the
 document root), `code`, `message`, `severity` (`error` | `warning`), `source`
 (`schema` | `rule`) and, when available, `rule`, `value` and `details`. Issue

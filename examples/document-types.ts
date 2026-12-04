@@ -71,6 +71,13 @@ async function validateDocumentType(id: string) {
     dslRules: 'define expected sum field.subtotal field.tax\nfield.total equalsWithPrecision(calculated.expected, 2)',
   });
   console.log(`Dry-run with temporary rules: ${dryRun.valid ? 'valid' : 'invalid'}`);
+
+  // Fix the date that `today` stands for in the rules (UTC, YYYY-MM-DD)
+  const asOf = await client.documentTypes.validate(id, { ...data, issue_date: '2024-09-15' }, {
+    dslRules: 'field.issue_date dateBeforeOrEqual today',
+    referenceDate: '2024-09-30',
+  });
+  console.log(`As of ${asOf.referenceDate}: ${asOf.valid ? 'valid' : 'invalid'}`);
 }
 
 // Uncomment the function you want to run.

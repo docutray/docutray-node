@@ -135,15 +135,17 @@ describe('dslRules on document types', () => {
 });
 
 describe('documentTypes.validate()', () => {
-  function captureValidate(response: ValidationResult = dryRunResult): { body: () => unknown } {
+  function captureValidate(response: ValidationResult = dryRunResult): { body: () => unknown; url: () => URL } {
     let receivedBody: unknown;
+    let receivedURL: URL | undefined;
     server.use(
       http.post(`${TEST_BASE_URL}/api/document-types/dt-789/validate`, async ({ request }) => {
+        receivedURL = new URL(request.url);
         receivedBody = await request.json();
         return HttpResponse.json(response);
       }),
     );
-    return { body: () => receivedBody };
+    return { body: () => receivedBody, url: () => receivedURL! };
   }
 
   it('sends the data as the whole body without dslRules (stored rules)', async () => {
@@ -224,6 +226,92 @@ describe('documentTypes.validate()', () => {
     await new DocumentTypes(createClient()).validate('dt-789', null, { dslRules: rules });
 
     expect(capture.body()).toEqual({ data: null, dslRules: rules });
+  });
+
+  describe('referenceDate', () => {
+    const withDate: ValidationResult = { ...dryRunResult, referenceDate: '2024-09-30' };
+
+    it('sends referenceDate as a query parameter, leaving the body as the data', async () => {
+      const capture = captureValidate(withDate);
+
+      const result = await new DocumentTypes(createClient()).validate('dt-789', { total: 5 }, {
+        referenceDate: '2024-09-30',
+      });
+
+      expect(capture.url().searchParams.get('referenceDate')).toBe('2024-09-30');
+      expect(capture.body()).toEqual({ total: 5 });
+      expect(result.referenceDate).toBe('2024-09-30');
+    });
+
+    it('keeps the { data, dslRules } envelope unchanged in a dry-run', async () => {
+      const capture = captureValidate(withDate);
+
+      await new DocumentTypes(createClient()).validate('dt-789', { total: 5 }, {
+        dslRules: rules,
+        referenceDate: '2024-09-30',
+      });
+
+      expect(capture.url().search).toBe('?referenceDate=2024-09-30');
+      expect(capture.body()).toEqual({ data: { total: 5 }, dslRules: rules });
+    });
+
+    it('sends no query parameter when omitted', async () => {
+      const capture = captureValidate();
+
+      await new DocumentTypes(createClient()).validate('dt-789', { total: 5 }, { dslRules: rules });
+
+      expect(capture.url().search).toBe('');
+    });
+
+    it('is merged with options.query', async () => {
+      const capture = captureValidate(withDate);
+
+      await new DocumentTypes(createClient()).validate('dt-789', { total: 5 }, { referenceDate: '2024-09-30' }, {
+        query: { trace: 'abc' },
+      });
+
+      expect(capture.url().searchParams.get('referenceDate')).toBe('2024-09-30');
+      expect(capture.url().searchParams.get('trace')).toBe('abc');
+    });
+
+    it('withRawResponse.validate() sends it as a query parameter too', async () => {
+      const capture = captureValidate(withDate);
+
+      const raw = await new DocumentTypes(createClient()).withRawResponse.validate('dt-789', { total: 5 }, {
+        dslRules: rules,
+        referenceDate: '2024-09-30',
+      });
+
+      expect(capture.url().searchParams.get('referenceDate')).toBe('2024-09-30');
+      expect(capture.body()).toEqual({ data: { total: 5 }, dslRules: rules });
+      expect((await raw.parse()).referenceDate).toBe('2024-09-30');
+    });
+
+    it('validates a root-level array document', async () => {
+      const capture = captureValidate(withDate);
+      const rows = [{ amount: 1 }, { amount: 2 }];
+
+      await new DocumentTypes(createClient()).validate('dt-789', rows, { referenceDate: '2024-09-30' });
+      expect(capture.body()).toEqual(rows);
+
+      await new DocumentTypes(createClient()).validate('dt-789', rows, { dslRules: 'field[*].amount greaterThan(0)' });
+      expect(capture.body()).toEqual({ data: rows, dslRules: 'field[*].amount greaterThan(0)' });
+    });
+
+    it('surfaces an invalid date as a BadRequestError', async () => {
+      server.use(
+        http.post(`${TEST_BASE_URL}/api/document-types/dt-789/validate`, () =>
+          HttpResponse.json({ error: 'referenceDate must be a valid YYYY-MM-DD date' }, { status: 400 }),
+        ),
+      );
+
+      const error = await new DocumentTypes(createClient())
+        .validate('dt-789', { total: 5 }, { referenceDate: '2024-02-30' })
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(BadRequestError);
+      expect(error).not.toBeInstanceOf(DSLValidationError);
+    });
   });
 
   it('isValidationValid() uses valid, falling back to errors.count', () => {

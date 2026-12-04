@@ -2,7 +2,9 @@
 
 ## Purpose
 TypeScript types and helper functions for document type definitions, validation results, and listing parameters.
+
 ## Requirements
+
 ### Requirement: DocumentType interface
 The SDK SHALL export a `DocumentType` interface with properties: `id` (string), `name` (string), `codeType` (string), `description` (string | null), `isPublic` (boolean), `isDraft` (boolean), `status` (string), `createdAt` (string | null, ISO 8601), `updatedAt` (string | null, ISO 8601), `jsonSchema` (Record<string, unknown> | null), the optional `conversionMode` (`ConversionMode`), and the optional `conversionSpec` (`ConversionSpec | null`).
 
@@ -39,11 +41,15 @@ The SDK SHALL export a `ValidationWarningInfo` interface with properties: `count
 - **THEN** it SHALL be assignable to `ValidationWarningInfo`
 
 ### Requirement: ValidationResult interface
-The SDK SHALL export a `ValidationResult` interface with properties: `errors` (ValidationErrorInfo), `warnings` (ValidationWarningInfo).
+The SDK SHALL export a `ValidationResult` interface with properties: `errors` (ValidationErrorInfo), `warnings` (ValidationWarningInfo), and the optional `valid` (boolean), `issues` (ValidationIssue[]) and `referenceDate` (string, the `YYYY-MM-DD` UTC date that `today` stood for in the rules). The optional properties MUST stay optional because API deployments that predate them do not send them.
 
 #### Scenario: Valid document type
 - **WHEN** validation returns `{ "errors": { "count": 0, "messages": [] }, "warnings": { "count": 0, "messages": [] } }`
 - **THEN** it SHALL be assignable to `ValidationResult` with zero errors and warnings
+
+#### Scenario: Echoed reference date
+- **WHEN** validation returns `{ "valid": true, "issues": [], "errors": { "count": 0, "messages": [] }, "warnings": { "count": 0, "messages": [] }, "referenceDate": "2024-09-30" }`
+- **THEN** it SHALL be assignable to `ValidationResult` and `referenceDate` SHALL be `"2024-09-30"`
 
 ### Requirement: Validation type-guard functions
 The SDK SHALL export functions `isValidationValid(result: ValidationResult): boolean` (returns true when `errors.count === 0`) and `hasValidationWarnings(result: ValidationResult): boolean` (returns true when `warnings.count > 0`).
@@ -165,4 +171,3 @@ The SDK SHALL NOT validate the structure of a `conversionSpec` client-side. When
 #### Scenario: No client-side rejection
 - **WHEN** a spec the SDK cannot statically prove valid is passed at runtime (for example an object built from parsed JSON)
 - **THEN** the SDK SHALL send it to the API rather than throwing locally
-

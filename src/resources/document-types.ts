@@ -102,25 +102,29 @@ export class DocumentTypes extends APIResource {
    *
    * Runs the type's JSON Schema and DSL rules. Pass `dslRules` to test
    * temporary rules instead of the stored ones (dry-run); `null` or `''` tests
-   * without DSL rules. The call succeeds even when the data has errors:
-   * inspect `valid` (or {@link isValidationValid}).
+   * without DSL rules. Pass `referenceDate` (`YYYY-MM-DD`) to fix the date that
+   * `today` stands for in the rules; it is sent as a query parameter and the
+   * result echoes the date used. The call succeeds even when the data has
+   * errors: inspect `valid` (or {@link isValidationValid}).
    *
    * Without `dslRules`, `data` is sent as the whole request body. An object
    * with both `data` and `dslRules` at its root is reserved by the API for
    * dry-run requests, so validate such a document by passing `dslRules`.
    *
    * @param id - The document type's internal id (a cuid), not its `codeType`. Resolve a code with {@link DocumentTypes.list} first; passing a code returns a `NotFoundError`.
-   * @param data - The document data to validate (e.g. the `data` of a conversion).
-   * @param params - Optional temporary DSL rules.
+   * @param data - The document data to validate (e.g. the `data` of a conversion): any JSON value, including a root-level array.
+   * @param params - Optional temporary DSL rules and reference date.
    * @param options - Per-request options.
    * @returns The validation result with `valid`, `issues` and the error/warning summaries.
    * @throws {DocuTrayError} When `data` is `undefined`, before any request is sent.
    * @throws {DSLValidationError} When `dslRules` fails to compile.
+   * @throws {BadRequestError} When `referenceDate` is not a valid `YYYY-MM-DD` date.
    *
    * @example
    * ```ts
    * const result = await client.documentTypes.validate(documentTypeId, extracted, {
-   *   dslRules: 'field.total greaterThan 0',
+   *   dslRules: 'field.issue_date dateBeforeOrEqual today',
+   *   referenceDate: '2024-09-30',
    * });
    * if (!result.valid) {
    *   for (const issue of result.issues ?? []) console.log(issue.field, issue.message);
@@ -136,7 +140,7 @@ export class DocumentTypes extends APIResource {
     return this._client.post<ValidationResult>(
       `/api/document-types/${encodeURIComponent(id)}/validate`,
       validateBody(data, params),
-      options,
+      validateOptions(params, options),
     ) as Promise<ValidationResult>;
   }
 
@@ -205,7 +209,7 @@ class DocumentTypesWithRawResponse {
     return this._client.post<ValidationResult>(
       `/api/document-types/${encodeURIComponent(id)}/validate`,
       validateBody(data, params),
-      { ...options, raw: true },
+      { ...validateOptions(params, options), raw: true },
     ) as Promise<RawResponse<ValidationResult>>;
   }
 }
@@ -224,4 +228,19 @@ function validateBody(data: unknown, params?: DocumentTypeValidateParams): unkno
     throw new DocuTrayError('Must provide data to validate');
   }
   return params?.dslRules !== undefined ? { data, dslRules: params.dslRules } : data;
+}
+
+/**
+ * Builds the validate request options: `referenceDate` travels as a query
+ * parameter (merged with `options.query`), never in the body, where the API
+ * would read it as part of the document.
+ *
+ * @internal
+ */
+function validateOptions(
+  params?: DocumentTypeValidateParams,
+  options?: Omit<RequestOptions, 'raw'>,
+): Omit<RequestOptions, 'raw'> | undefined {
+  if (params?.referenceDate === undefined) return options;
+  return { ...options, query: { ...options?.query, referenceDate: params.referenceDate } };
 }
