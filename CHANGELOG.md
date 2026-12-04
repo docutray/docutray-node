@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `documentTypes.validate()` accepts `referenceDate` (`YYYY-MM-DD`), the UTC date that `today` stands for in DSL rules (docutray/docutray#1389, #36). It is sent as the `referenceDate` query parameter, with or without `dslRules`, merged with `options.query`; the body is unchanged. Without it the API uses the current UTC date, and an invalid date throws a `BadRequestError`.
+- `ValidationResult.referenceDate`: the date the rules used. Optional, as deployments that predate it do not send it.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added
