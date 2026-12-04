@@ -156,7 +156,8 @@ export interface DocumentTypeValidateParams {
    * (`YYYY-MM-DD`, e.g. `'2024-09-30'`). Omit to use the current UTC date.
    *
    * Sent as the `referenceDate` query parameter, never in the body, so it
-   * works with and without `dslRules`. The API rejects any other format
+   * works with and without `dslRules`. It takes precedence over a
+   * `referenceDate` passed in `options.query`. The API rejects any other format
    * (including `''`) with a `BadRequestError`. The date used is echoed in
    * {@link ValidationResult.referenceDate}.
    */

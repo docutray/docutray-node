@@ -220,6 +220,18 @@ describe('documentTypes.validate()', () => {
     expect(requested).toBe(false);
   });
 
+  it('sends a root-level array document as the body, or as data in a dry-run', async () => {
+    const capture = captureValidate();
+    const rows = [{ amount: 1 }, { amount: 2 }];
+    const dt = new DocumentTypes(createClient());
+
+    await dt.validate('dt-789', rows);
+    expect(capture.body()).toEqual(rows);
+
+    await dt.validate('dt-789', rows, { dslRules: 'field[*].amount greaterThan(0)' });
+    expect(capture.body()).toEqual({ data: rows, dslRules: 'field[*].amount greaterThan(0)' });
+  });
+
   it('accepts null data, sent as-is', async () => {
     const capture = captureValidate();
 
@@ -274,6 +286,20 @@ describe('documentTypes.validate()', () => {
       expect(capture.url().searchParams.get('trace')).toBe('abc');
     });
 
+    it('params.referenceDate wins over options.query.referenceDate', async () => {
+      const capture = captureValidate(withDate);
+      const dt = new DocumentTypes(createClient());
+      const options = { query: { referenceDate: '2000-01-01', trace: 'abc' } };
+
+      await dt.validate('dt-789', { total: 5 }, { referenceDate: '2024-09-30' }, options);
+      expect(capture.url().searchParams.getAll('referenceDate')).toEqual(['2024-09-30']);
+      expect(capture.url().searchParams.get('trace')).toBe('abc');
+
+      await dt.withRawResponse.validate('dt-789', { total: 5 }, { referenceDate: '2024-09-30' }, options);
+      expect(capture.url().searchParams.getAll('referenceDate')).toEqual(['2024-09-30']);
+      expect(options.query.referenceDate).toBe('2000-01-01');
+    });
+
     it('withRawResponse.validate() sends it as a query parameter too', async () => {
       const capture = captureValidate(withDate);
 
@@ -285,17 +311,6 @@ describe('documentTypes.validate()', () => {
       expect(capture.url().searchParams.get('referenceDate')).toBe('2024-09-30');
       expect(capture.body()).toEqual({ data: { total: 5 }, dslRules: rules });
       expect((await raw.parse()).referenceDate).toBe('2024-09-30');
-    });
-
-    it('validates a root-level array document', async () => {
-      const capture = captureValidate(withDate);
-      const rows = [{ amount: 1 }, { amount: 2 }];
-
-      await new DocumentTypes(createClient()).validate('dt-789', rows, { referenceDate: '2024-09-30' });
-      expect(capture.body()).toEqual(rows);
-
-      await new DocumentTypes(createClient()).validate('dt-789', rows, { dslRules: 'field[*].amount greaterThan(0)' });
-      expect(capture.body()).toEqual({ data: rows, dslRules: 'field[*].amount greaterThan(0)' });
     });
 
     it('surfaces an invalid date as a BadRequestError', async () => {

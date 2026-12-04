@@ -103,8 +103,9 @@ export class DocumentTypes extends APIResource {
    * Runs the type's JSON Schema and DSL rules. Pass `dslRules` to test
    * temporary rules instead of the stored ones (dry-run); `null` or `''` tests
    * without DSL rules. Pass `referenceDate` (`YYYY-MM-DD`) to fix the date that
-   * `today` stands for in the rules; it is sent as a query parameter and the
-   * result echoes the date used. The call succeeds even when the data has
+   * `today` stands for in the rules; it is sent as a query parameter (taking
+   * precedence over `options.query.referenceDate`) and the result echoes the
+   * date used. The call succeeds even when the data has
    * errors: inspect `valid` (or {@link isValidationValid}).
    *
    * Without `dslRules`, `data` is sent as the whole request body. An object
@@ -232,8 +233,8 @@ function validateBody(data: unknown, params?: DocumentTypeValidateParams): unkno
 
 /**
  * Builds the validate request options: `referenceDate` travels as a query
- * parameter (merged with `options.query`), never in the body, where the API
- * would read it as part of the document.
+ * parameter (merged with `options.query`, overriding its `referenceDate`),
+ * never in the body, where the API would read it as part of the document.
  *
  * @internal
  */
