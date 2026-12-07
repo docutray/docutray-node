@@ -389,7 +389,10 @@ await client.documentTypes.update('YOUR_DOCUMENT_TYPE_ID', { dslRules: null });
 
 Test rules without saving them by passing `dslRules` to `validate()` (dry-run).
 The JSON Schema still runs; `null` or `''` tests without rules. Without
-`dslRules`, the stored rules run.
+`dslRules`, the stored rules run. The SDK sends the mode as the `dryRun` query
+parameter (`true` with `dslRules`, `false` without), so the data is always
+validated as the document, even an object whose root keys are exactly `data`
+and `dslRules`.
 
 ```typescript
 const result = await client.documentTypes.validate(
