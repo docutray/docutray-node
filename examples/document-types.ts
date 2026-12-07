@@ -48,7 +48,7 @@ async function validateDocumentType(id: string) {
 
   const data = { invoice_number: 'INV-001', subtotal: 1000, tax: 190, total: 1290 };
 
-  // Validate with the stored JSON Schema and DSL rules
+  // Validate with the stored JSON Schema and DSL rules (sent with ?dryRun=false)
   const result = await client.documentTypes.validate(id, data);
 
   if (isValidationValid(result)) {
@@ -66,7 +66,7 @@ async function validateDocumentType(id: string) {
     }
   }
 
-  // Dry-run: test temporary rules without saving them
+  // Dry-run: test temporary rules without saving them (sent with ?dryRun=true)
   const dryRun = await client.documentTypes.validate(id, data, {
     dslRules: 'define expected sum field.subtotal field.tax\nfield.total equalsWithPrecision(calculated.expected, 2)',
   });

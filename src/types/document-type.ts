@@ -147,6 +147,11 @@ export interface DocumentTypeValidateParams {
    * them (dry-run). The JSON Schema still runs. Pass `null` or `''` to test
    * without DSL rules. Omit to validate with the stored rules.
    *
+   * Given (including `null` or `''`), the request carries the `dryRun=true`
+   * query parameter and the body `{ data, dslRules }`; omitted, it carries
+   * `dryRun=false` and the data itself as the body. This `dryRun` takes
+   * precedence over one passed in `options.query`.
+   *
    * Limit: 64 KiB of UTF-8 text. Rules that fail to compile throw a
    * `DSLValidationError`.
    */

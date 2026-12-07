@@ -108,9 +108,11 @@ export class DocumentTypes extends APIResource {
    * date used. The call succeeds even when the data has
    * errors: inspect `valid` (or {@link isValidationValid}).
    *
-   * Without `dslRules`, `data` is sent as the whole request body. An object
-   * with both `data` and `dslRules` at its root is reserved by the API for
-   * dry-run requests, so validate such a document by passing `dslRules`.
+   * The mode always travels as the `dryRun` query parameter: `dryRun=true`
+   * with the `{ data, dslRules }` envelope when `dslRules` is given, and
+   * `dryRun=false` with `data` as the whole request body otherwise, so any
+   * document is validated as is, even one whose root keys are exactly `data`
+   * and `dslRules`. The computed `dryRun` replaces any `options.query.dryRun`.
    *
    * @param id - The document type's internal id (a cuid), not its `codeType`. Resolve a code with {@link DocumentTypes.list} first; passing a code returns a `NotFoundError`.
    * @param data - The document data to validate (e.g. the `data` of a conversion): any JSON value, including a root-level array.
@@ -232,16 +234,26 @@ function validateBody(data: unknown, params?: DocumentTypeValidateParams): unkno
 }
 
 /**
- * Builds the validate request options: `referenceDate` travels as a query
- * parameter (merged with `options.query`, overriding its `referenceDate`),
- * never in the body, where the API would read it as part of the document.
+ * Builds the validate request options. Both parameters travel in the query,
+ * merged with `options.query` and overriding its keys of the same name:
+ *
+ * - `dryRun`: `true` when `dslRules` is given (including `null` or `''`),
+ *   `false` otherwise. It always matches the body built by
+ *   {@link validateBody}; without it the API detects a dry-run by the body's
+ *   shape, a deprecated path that misreads a `{ data, dslRules }` document.
+ * - `referenceDate`, when given: never in the body, where the API would read
+ *   it as part of the document.
  *
  * @internal
  */
 function validateOptions(
   params?: DocumentTypeValidateParams,
   options?: Omit<RequestOptions, 'raw'>,
-): Omit<RequestOptions, 'raw'> | undefined {
-  if (params?.referenceDate === undefined) return options;
-  return { ...options, query: { ...options?.query, referenceDate: params.referenceDate } };
+): Omit<RequestOptions, 'raw'> {
+  const query: NonNullable<RequestOptions['query']> = {
+    ...options?.query,
+    dryRun: params?.dslRules !== undefined,
+  };
+  if (params?.referenceDate !== undefined) query.referenceDate = params.referenceDate;
+  return { ...options, query };
 }

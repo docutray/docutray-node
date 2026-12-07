@@ -154,6 +154,7 @@ describe('documentTypes.validate()', () => {
     await new DocumentTypes(createClient()).validate('dt-789', { total: 0 });
 
     expect(capture.body()).toEqual({ total: 0 });
+    expect(capture.url().search).toBe('?dryRun=false');
   });
 
   it('sends the { data, dslRules } envelope for a dry-run', async () => {
@@ -164,6 +165,7 @@ describe('documentTypes.validate()', () => {
     });
 
     expect(capture.body()).toEqual({ data: { total: 5 }, dslRules: 'field.total greaterThan(10)' });
+    expect(capture.url().search).toBe('?dryRun=true');
     expect(result.valid).toBe(false);
     expect(result.issues?.[0]).toMatchObject({ field: 'total', source: 'rule', severity: 'error' });
     expect(result.errors.count).toBe(1);
@@ -178,6 +180,83 @@ describe('documentTypes.validate()', () => {
     await new DocumentTypes(createClient()).validate('dt-789', { total: 0 }, { dslRules });
 
     expect(capture.body()).toEqual({ data: { total: 0 }, dslRules });
+    expect(capture.url().searchParams.getAll('dryRun')).toEqual(['true']);
+  });
+
+  describe('dryRun', () => {
+    const envelopeShaped = { data: { total: 5 }, dslRules: 'field.total greaterThan(10)' };
+
+    it('sends a document with exactly data and dslRules at its root as the body, with dryRun=false', async () => {
+      const capture = captureValidate();
+      const dt = new DocumentTypes(createClient());
+
+      await dt.validate('dt-789', envelopeShaped);
+      expect(capture.url().searchParams.getAll('dryRun')).toEqual(['false']);
+      expect(capture.body()).toEqual(envelopeShaped);
+
+      await dt.withRawResponse.validate('dt-789', envelopeShaped);
+      expect(capture.url().searchParams.getAll('dryRun')).toEqual(['false']);
+      expect(capture.body()).toEqual(envelopeShaped);
+    });
+
+    it('wraps a document shaped like the envelope when dslRules is given', async () => {
+      const capture = captureValidate();
+
+      await new DocumentTypes(createClient()).validate('dt-789', envelopeShaped, { dslRules: rules });
+
+      expect(capture.url().searchParams.getAll('dryRun')).toEqual(['true']);
+      expect(capture.body()).toEqual({ data: envelopeShaped, dslRules: rules });
+    });
+
+    it('sends dryRun=false with empty params', async () => {
+      const capture = captureValidate();
+
+      await new DocumentTypes(createClient()).validate('dt-789', { total: 5 }, {});
+
+      expect(capture.url().search).toBe('?dryRun=false');
+      expect(capture.body()).toEqual({ total: 5 });
+    });
+
+    it.each([
+      ['without dslRules', undefined, 'false'],
+      ['with dslRules', { dslRules: rules }, 'true'],
+      ['with null dslRules', { dslRules: null }, 'true'],
+    ])('the computed value wins over options.query.dryRun %s', async (_label, params, expected) => {
+      const capture = captureValidate();
+      const dt = new DocumentTypes(createClient());
+      const options = { query: { dryRun: expected === 'true' ? 'false' : 'true', trace: 'abc' } };
+
+      await dt.validate('dt-789', { total: 5 }, params, options);
+      expect(capture.url().searchParams.getAll('dryRun')).toEqual([expected]);
+      expect(capture.url().searchParams.get('trace')).toBe('abc');
+
+      await dt.withRawResponse.validate('dt-789', { total: 5 }, params, options);
+      expect(capture.url().searchParams.getAll('dryRun')).toEqual([expected]);
+      expect(options.query.dryRun).toBe(expected === 'true' ? 'false' : 'true');
+    });
+
+    it.each([
+      ['a string', rules],
+      ['null', null],
+      ['an empty string', ''],
+    ])('withRawResponse.validate() sends dryRun=true with dslRules %s', async (_label, dslRules) => {
+      const capture = captureValidate();
+
+      const raw = await new DocumentTypes(createClient()).withRawResponse.validate('dt-789', { total: 5 }, { dslRules });
+
+      expect(raw.statusCode).toBe(200);
+      expect(capture.url().searchParams.getAll('dryRun')).toEqual(['true']);
+      expect(capture.body()).toEqual({ data: { total: 5 }, dslRules });
+    });
+
+    it('withRawResponse.validate() sends dryRun=false without dslRules', async () => {
+      const capture = captureValidate();
+
+      await new DocumentTypes(createClient()).withRawResponse.validate('dt-789', { total: 5 });
+
+      expect(capture.url().search).toBe('?dryRun=false');
+      expect(capture.body()).toEqual({ total: 5 });
+    });
   });
 
   it('throws DSLValidationError when temporary rules do not compile', async () => {
@@ -251,6 +330,7 @@ describe('documentTypes.validate()', () => {
       });
 
       expect(capture.url().searchParams.get('referenceDate')).toBe('2024-09-30');
+      expect(capture.url().searchParams.getAll('dryRun')).toEqual(['false']);
       expect(capture.body()).toEqual({ total: 5 });
       expect(result.referenceDate).toBe('2024-09-30');
     });
@@ -263,16 +343,27 @@ describe('documentTypes.validate()', () => {
         referenceDate: '2024-09-30',
       });
 
-      expect(capture.url().search).toBe('?referenceDate=2024-09-30');
+      expect(capture.url().search).toBe('?dryRun=true&referenceDate=2024-09-30');
       expect(capture.body()).toEqual({ data: { total: 5 }, dslRules: rules });
     });
 
-    it('sends no query parameter when omitted', async () => {
+    it('sends no referenceDate query parameter when omitted', async () => {
       const capture = captureValidate();
 
       await new DocumentTypes(createClient()).validate('dt-789', { total: 5 }, { dslRules: rules });
 
-      expect(capture.url().search).toBe('');
+      expect(capture.url().search).toBe('?dryRun=true');
+    });
+
+    it('keeps options.query.referenceDate when params.referenceDate is omitted', async () => {
+      const capture = captureValidate();
+
+      await new DocumentTypes(createClient()).validate('dt-789', { total: 5 }, undefined, {
+        query: { referenceDate: '2000-01-01' },
+      });
+
+      expect(capture.url().searchParams.getAll('referenceDate')).toEqual(['2000-01-01']);
+      expect(capture.url().searchParams.getAll('dryRun')).toEqual(['false']);
     });
 
     it('is merged with options.query', async () => {
@@ -309,6 +400,7 @@ describe('documentTypes.validate()', () => {
       });
 
       expect(capture.url().searchParams.get('referenceDate')).toBe('2024-09-30');
+      expect(capture.url().searchParams.getAll('dryRun')).toEqual(['true']);
       expect(capture.body()).toEqual({ data: { total: 5 }, dslRules: rules });
       expect((await raw.parse()).referenceDate).toBe('2024-09-30');
     });
