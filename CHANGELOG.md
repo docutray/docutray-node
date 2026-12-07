@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
 ### Changed
 
 - `documentTypes.validate()` and `withRawResponse.validate()` always send the `dryRun` query parameter (docutray/docutray#1438, #39): `dryRun=true` with the `{ data, dslRules }` envelope when `dslRules` is given (including `null` or `''`), and `dryRun=false` with the data as the body otherwise. The body is unchanged. The computed `dryRun` replaces any `dryRun` in `options.query`; `referenceDate` still travels as its own query parameter and combines with it.
