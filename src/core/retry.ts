@@ -5,6 +5,7 @@ import {
   RETRY_JITTER_MIN,
   RETRY_JITTER_MAX,
   RETRYABLE_STATUS_CODES,
+  BILLABLE_RETRYABLE_STATUS_CODES,
 } from '../lib/constants.js';
 import type { RetryConfig } from './types.js';
 
@@ -86,4 +87,47 @@ export function shouldRetry(
   }
 
   return false;
+}
+
+/**
+ * Error codes that only occur before the request is sent. An allowlist: others,
+ * such as `ECONNRESET` or `ETIMEDOUT`, can also occur afterwards.
+ */
+const NOT_SENT_CODES: ReadonlySet<unknown> = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+
+/**
+ * Returns `true` only when the error proves that the request never reached the
+ * server (DNS failure, refused connection, connect timeout). Anything else,
+ * including an unknown error, returns `false`.
+ *
+ * `fetch` reports a generic `TypeError` with the real error in `cause`, which
+ * is an `AggregateError` when it tried several addresses.
+ *
+ * @internal
+ */
+export function wasNeverSent(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code, cause, errors } = error as Error & { code?: unknown; errors?: unknown };
+  if (Array.isArray(errors) && errors.length > 0) return errors.every(wasNeverSent);
+  return NOT_SENT_CODES.has(code) || (cause !== error && wasNeverSent(cause));
+}
+
+/**
+ * Determines whether a request that starts billable work should be retried.
+ *
+ * Only when the server did not start the work: it was never reached, or it
+ * answered 429 or 503. After a timeout, a dropped connection or any other 5xx
+ * the server may still be processing, and a retry could be billed again.
+ *
+ * @internal
+ */
+export function shouldRetryBillable(
+  attempt: number,
+  maxRetries: number,
+  failure: { statusCode: number } | { error: unknown },
+): boolean {
+  if (attempt >= maxRetries) return false;
+  return 'statusCode' in failure
+    ? (BILLABLE_RETRYABLE_STATUS_CODES as readonly number[]).includes(failure.statusCode)
+    : wasNeverSent(failure.error);
 }

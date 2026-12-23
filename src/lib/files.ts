@@ -65,6 +65,60 @@ export function detectContentType(filename: string): string {
   return EXTENSION_TO_CONTENT_TYPE[ext] ?? 'application/octet-stream';
 }
 
+/**
+ * Detects the MIME type of a supported document from its first bytes.
+ *
+ * @internal
+ */
+export function sniffContentType(bytes: Uint8Array): string | undefined {
+  const ascii = (start: number, end: number) => String.fromCharCode(...bytes.subarray(start, end));
+  if (ascii(0, 5) === '%PDF-') return 'application/pdf';
+  if (bytes[0] === 0x89 && ascii(1, 4) === 'PNG') return 'image/png';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (ascii(0, 4) === 'GIF8') return 'image/gif';
+  if (ascii(0, 2) === 'BM') return 'image/bmp';
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
+  if (ascii(0, 4) === 'II*\0' || ascii(0, 4) === 'MM\0*') return 'image/tiff';
+  return undefined;
+}
+
+/** Bytes that {@link sniffContentType} needs. */
+const SNIFF_LENGTH = 12;
+
+/** @internal */
+const CONTENT_TYPE_TO_EXTENSION: Record<string, string> = {
+  'application/pdf': '.pdf',
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/gif': '.gif',
+  'image/bmp': '.bmp',
+  'image/webp': '.webp',
+  'image/tiff': '.tiff',
+};
+
+/**
+ * Filename and content type of raw bytes. Without either one, the type is
+ * detected from the bytes and the default filename gets its extension.
+ *
+ * @internal
+ */
+function describeBytes(
+  bytes: Uint8Array,
+  options?: { filename?: string; contentType?: string },
+): { filename: string; contentType: string } {
+  const { filename, contentType } = options ?? {};
+  if (!filename && !contentType) {
+    const detected = sniffContentType(bytes);
+    if (detected) {
+      return { filename: `${DEFAULT_FILENAME}${CONTENT_TYPE_TO_EXTENSION[detected]}`, contentType: detected };
+    }
+  }
+  return {
+    filename: filename ?? DEFAULT_FILENAME,
+    contentType: contentType ?? (filename ? detectContentType(filename) : DEFAULT_CONTENT_TYPE),
+  };
+}
+
 /** @internal */
 function isFileWithMetadata(file: FileInput): file is FileWithMetadata {
   return (
@@ -97,14 +151,10 @@ export function prepareFileUpload(
       ? new Blob([new Uint8Array(file.content)], { type: contentType })
       : new Blob([file.content], { type: contentType });
   } else if (Buffer.isBuffer(file)) {
-    filename = options?.filename ?? DEFAULT_FILENAME;
-    contentType = options?.contentType
-      ?? (options?.filename ? detectContentType(options.filename) : DEFAULT_CONTENT_TYPE);
+    ({ filename, contentType } = describeBytes(file, options));
     blob = new Blob([new Uint8Array(file)], { type: contentType });
   } else if (file instanceof ArrayBuffer) {
-    filename = options?.filename ?? DEFAULT_FILENAME;
-    contentType = options?.contentType
-      ?? (options?.filename ? detectContentType(options.filename) : DEFAULT_CONTENT_TYPE);
+    ({ filename, contentType } = describeBytes(new Uint8Array(file), options));
     blob = new Blob([file], { type: contentType });
   } else {
     // Blob or File
@@ -124,6 +174,23 @@ export function prepareFileUpload(
   formData.append(UPLOAD_FIELD_NAME, blob, filename);
 
   return { formData, contentType };
+}
+
+/**
+ * Like {@link prepareFileUpload}, but also detects the type of a `Blob` without
+ * name or type, whose bytes can only be read asynchronously.
+ *
+ * @internal
+ */
+export async function prepareFileUploadAsync(
+  file: FileInput,
+  options?: { filename?: string; contentType?: string },
+): Promise<FileUpload> {
+  if (file instanceof Blob && !file.type && !(file as { name?: string }).name && !options?.filename && !options?.contentType) {
+    const head = new Uint8Array(await file.slice(0, SNIFF_LENGTH).arrayBuffer());
+    return prepareFileUpload(file, describeBytes(head));
+  }
+  return prepareFileUpload(file, options);
 }
 
 /**

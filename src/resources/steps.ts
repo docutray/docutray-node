@@ -2,7 +2,7 @@ import { APIResource } from '../resource.js';
 import type { APIClient } from '../core/api-client.js';
 import { DocuTrayError } from '../core/error.js';
 import { waitForCompletion } from '../core/polling.js';
-import { prepareFileUpload, prepareUrlUpload, prepareBase64Upload } from '../lib/files.js';
+import { prepareFileUploadAsync, prepareUrlUpload, prepareBase64Upload } from '../lib/files.js';
 import {
   isStepExecutionComplete,
 } from '../types/step.js';
@@ -40,7 +40,9 @@ export class Steps extends APIResource {
    * @returns The initial status with a `wait()` method that polls until the operation
    *   reaches `SUCCESS` or `ERROR` and resolves with that final status. `wait()` does
    *   not throw on `ERROR`: check `status` (and `error`) on the result. It rejects
-   *   only on timeout (`APITimeoutError`) or when a status request fails.
+   *   only on timeout (`APITimeoutError`, after 5 minutes by default) or when a status
+   *   request fails. A timeout does not cancel the work: keep checking with
+   *   {@link getStatus} instead of sending the document again, which is billed again.
    * @throws {@link DocuTrayError} if no file source is provided.
    */
   async runAsync(params: StepsRunParams, options?: Omit<RequestOptions, 'raw'>): Promise<StepExecutionEnqueuedWithWait> {
@@ -85,9 +87,9 @@ export class Steps extends APIResource {
     const path = `/api/steps-async/${encodeURIComponent(stepId)}`;
 
     if (file) {
-      const { formData } = prepareFileUpload(file, { filename, contentType });
+      const { formData } = await prepareFileUploadAsync(file, { filename, contentType });
       if (documentMetadata) formData.append('document_metadata', JSON.stringify(documentMetadata));
-      return this._client.post<T>(path, formData, options);
+      return this._client.postBillable<T>(path, formData, options, { sync: false });
     }
 
     if (url) {
@@ -95,7 +97,7 @@ export class Steps extends APIResource {
         ...prepareUrlUpload(url, contentType),
       };
       if (documentMetadata) body.document_metadata = documentMetadata;
-      return this._client.post<T>(path, body, options);
+      return this._client.postBillable<T>(path, body, options, { sync: false });
     }
 
     if (base64) {
@@ -103,7 +105,7 @@ export class Steps extends APIResource {
         ...prepareBase64Upload(base64, contentType),
       };
       if (documentMetadata) body.document_metadata = documentMetadata;
-      return this._client.post<T>(path, body, options);
+      return this._client.postBillable<T>(path, body, options, { sync: false });
     }
 
     throw new DocuTrayError('Must provide file, url, or base64');

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   detectContentType,
   prepareFileUpload,
+  prepareFileUploadAsync,
   prepareUrlUpload,
   prepareBase64Upload,
 } from '../../src/lib/files.js';
@@ -175,6 +176,42 @@ describe('prepareFileUpload', () => {
     expect(result.contentType).toBe('application/pdf');
     const entry = result.formData.get('image') as File;
     expect(entry.name).toBe('custom.pdf');
+  });
+
+  describe('without filename or content type', () => {
+    const cases: Array<[string, number[] | string, string]> = [
+      ['application/pdf', '%PDF-1.7', 'document.pdf'],
+      ['image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'document.png'],
+      ['image/jpeg', [0xff, 0xd8, 0xff, 0xe0], 'document.jpg'],
+      ['image/webp', 'RIFF0000WEBPVP8 ', 'document.webp'],
+      ['image/tiff', 'II*\0', 'document.tiff'],
+      ['image/tiff', 'MM\0*', 'document.tiff'],
+      ['image/gif', 'GIF89a', 'document.gif'],
+      ['image/bmp', 'BM0000', 'document.bmp'],
+      ['application/pdf', 'plain text', 'document'], // unknown: as before
+      ['application/pdf', '', 'document'],
+    ];
+
+    it.each(cases)('detects %s from the first bytes (%j)', async (type, content, name) => {
+      const buffer = Buffer.from(content as string);
+      const inputs = [buffer, new Uint8Array(buffer).buffer, new Blob([new Uint8Array(buffer)])];
+      for (const input of inputs) {
+        const { contentType, formData } = await prepareFileUploadAsync(input);
+        const sent = formData.get('image') as File;
+        expect([contentType, sent.type, sent.name]).toEqual([type, type, name]);
+        expect(Buffer.from(await sent.arrayBuffer()).equals(buffer)).toBe(true);
+      }
+      expect(prepareFileUpload(buffer).contentType).toBe(type);
+    });
+
+    it('keeps what the caller says', async () => {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+      expect((await prepareFileUploadAsync(png, { contentType: 'image/jpeg' })).contentType).toBe('image/jpeg');
+      expect((await prepareFileUploadAsync(png, { filename: 'a.jpg' })).contentType).toBe('image/jpeg');
+      expect((await prepareFileUploadAsync(new Blob([png], { type: 'image/gif' }))).contentType).toBe('image/gif');
+      expect((await prepareFileUploadAsync(new File([png], 'a.bmp'))).contentType).toBe('image/bmp');
+      expect((await prepareFileUploadAsync({ content: png, filename: 'a.webp' })).contentType).toBe('image/webp');
+    });
   });
 
   it('uses "image" as FormData field name', () => {

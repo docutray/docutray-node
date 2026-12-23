@@ -2,6 +2,7 @@ import { VERSION } from '../lib/version.js';
 import {
   DEFAULT_BASE_URL,
   DEFAULT_TIMEOUT,
+  DEFAULT_SYNC_TIMEOUT,
   DEFAULT_MAX_RETRIES,
 } from '../lib/constants.js';
 import { sleep } from '../lib/utils.js';
@@ -11,8 +12,22 @@ import {
   APIConnectionError,
   APITimeoutError,
 } from './error.js';
-import { calculateRetryDelay, shouldRetry } from './retry.js';
+import { calculateRetryDelay, shouldRetry, shouldRetryBillable, wasNeverSent } from './retry.js';
 import { RawResponse } from './raw-response.js';
+
+/**
+ * How the client treats a request that starts billable work.
+ *
+ * @internal
+ */
+export interface BillableRequest {
+  /** `true` when the response carries the result, so it can take minutes. */
+  sync: boolean;
+}
+
+/** @internal */
+const BILLING_NOTE =
+  'The server may still be processing the document: sending it again can be billed again.';
 
 /**
  * Low-level HTTP client that handles authentication, retries, and error mapping.
@@ -29,6 +44,8 @@ export class APIClient {
   readonly timeout: number;
   /** Default maximum number of retry attempts. */
   readonly maxRetries: number;
+  /** @internal Whether the caller chose the timeout, even if it equals the default. */
+  private readonly _hasExplicitTimeout: boolean;
   /** @internal */
   private readonly _fetch: typeof globalThis.fetch;
 
@@ -39,6 +56,7 @@ export class APIClient {
     this.apiKey = options.apiKey;
     this.baseURL = (options.baseURL ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
     this.timeout = options.timeout ?? DEFAULT_TIMEOUT;
+    this._hasExplicitTimeout = options.timeout !== undefined;
     this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
     this._fetch = options.fetch ?? globalThis.fetch;
   }
@@ -68,6 +86,9 @@ export class APIClient {
   /**
    * Sends an HTTP request with automatic retries and error handling.
    *
+   * It retries any method after a timeout or a 5xx. The billable methods of the
+   * resources (such as `convert.run()`) do not, so prefer them.
+   *
    * @param method - HTTP method (GET, POST, PUT, PATCH, DELETE).
    * @param path - API path relative to the base URL.
    * @param body - Request body. `FormData` is sent as multipart; other values are JSON-serialized.
@@ -83,8 +104,36 @@ export class APIClient {
     body?: unknown,
     options: RequestOptions = {},
   ): Promise<T | RawResponse<T>> {
+    return this._request<T>(method, path, body, options);
+  }
+
+  /**
+   * Sends a POST request that starts billable work (conversion, identification,
+   * split or step). It is retried only when the server did not start the work.
+   *
+   * @internal
+   */
+  async postBillable<T>(
+    path: string,
+    body: unknown,
+    options: RequestOptions | undefined,
+    billable: BillableRequest,
+  ): Promise<T | RawResponse<T>> {
+    return this._request<T>('POST', path, body, options ?? {}, billable);
+  }
+
+  /** @internal */
+  private async _request<T>(
+    method: string,
+    path: string,
+    body: unknown,
+    options: RequestOptions,
+    billable?: BillableRequest,
+  ): Promise<T | RawResponse<T>> {
     const maxRetries = options.maxRetries ?? this.maxRetries;
-    const timeout = options.timeout ?? this.timeout;
+    const defaultTimeout = billable?.sync && !this._hasExplicitTimeout ? DEFAULT_SYNC_TIMEOUT : this.timeout;
+    const timeout = options.timeout ?? defaultTimeout;
+    const billingNote = billable ? `. ${BILLING_NOTE}` : '';
     const url = this.buildURL(path, options.query);
     const headers = this.buildHeaders(options.headers);
 
@@ -98,6 +147,7 @@ export class APIClient {
         );
       }
 
+      const startedAt = Date.now();
       const controller = new AbortController();
       let timedOut = false;
       const timeoutId = setTimeout(() => {
@@ -164,7 +214,10 @@ export class APIClient {
           response.headers,
         );
 
-        if (shouldRetry(attempt, maxRetries, response.status)) {
+        const retry = billable
+          ? shouldRetryBillable(attempt, maxRetries, { statusCode: response.status })
+          : shouldRetry(attempt, maxRetries, response.status);
+        if (retry) {
           const retryAfterHeader = response.headers.get('retry-after');
           const retryAfter = retryAfterHeader ? Number(retryAfterHeader) : undefined;
           const delay = calculateRetryDelay(attempt, {}, retryAfter);
@@ -188,15 +241,15 @@ export class APIClient {
           // User-initiated cancellation: throw immediately, don't retry
           if (!timedOut) {
             throw new APITimeoutError(
-              `Request to ${method} ${path} was aborted`,
+              `Request to ${method} ${path} was aborted${billingNote}`,
             );
           }
 
           // Internal timeout: may retry
           const timeoutError = new APITimeoutError(
-            `Request to ${method} ${path} timed out after ${timeout}ms`,
+            `Request to ${method} ${path} timed out after ${timeout}ms${billingNote}`,
           );
-          if (shouldRetry(attempt, maxRetries, undefined, true)) {
+          if (!billable && shouldRetry(attempt, maxRetries, undefined, true)) {
             lastError = timeoutError;
             const delay = calculateRetryDelay(attempt);
             await sleep(delay);
@@ -205,12 +258,21 @@ export class APIClient {
           throw timeoutError;
         }
 
-        const connectionError = new APIConnectionError(
-          `Connection error: ${error instanceof Error ? error.message : String(error)}`,
-          { cause: error },
-        );
+        // fetch has its own limits, which can be shorter than `timeout`
+        const connectionError = isFetchTimeout(error)
+          ? new APITimeoutError(
+            `Request to ${method} ${path} timed out after ${Date.now() - startedAt}ms: fetch has its own limit, shorter than the configured timeout${billingNote}`,
+            { cause: error },
+          )
+          : new APIConnectionError(
+            `Connection error: ${error instanceof Error ? error.message : String(error)}${wasNeverSent(error) ? '' : billingNote}`,
+            { cause: error },
+          );
 
-        if (shouldRetry(attempt, maxRetries, undefined, true)) {
+        const retry = billable
+          ? shouldRetryBillable(attempt, maxRetries, { error })
+          : shouldRetry(attempt, maxRetries, undefined, true);
+        if (retry) {
           lastError = connectionError;
           const delay = calculateRetryDelay(attempt);
           await sleep(delay);
@@ -276,6 +338,17 @@ export class APIClient {
   async delete<T>(path: string, options?: RequestOptions): Promise<T | RawResponse<T>> {
     return this.request<T>('DELETE', path, undefined, options);
   }
+}
+
+/**
+ * Whether `fetch` gave up waiting for the response. Node.js' built-in `fetch`
+ * does so after 5 minutes without response headers or between body chunks.
+ *
+ * @internal
+ */
+function isFetchTimeout(error: unknown): boolean {
+  const code = ((error as { cause?: unknown } | null)?.cause as { code?: unknown } | null | undefined)?.code;
+  return code === 'UND_ERR_HEADERS_TIMEOUT' || code === 'UND_ERR_BODY_TIMEOUT';
 }
 
 /**

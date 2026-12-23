@@ -2,6 +2,12 @@
 export const DEFAULT_BASE_URL = 'https://app.docutray.com';
 /** Default request timeout in milliseconds (60 seconds). */
 export const DEFAULT_TIMEOUT = 60_000;
+/**
+ * Default request timeout in milliseconds of `convert.run()` and
+ * `identify.run()` (10 minutes, the longest the API takes to answer). Node.js'
+ * built-in `fetch` gives up earlier, after 5 minutes without response headers.
+ */
+export const DEFAULT_SYNC_TIMEOUT = 600_000;
 /** Default maximum number of retry attempts. */
 export const DEFAULT_MAX_RETRIES = 2;
 
@@ -18,6 +24,12 @@ export const RETRY_JITTER_MAX = 0.5;
 
 /** HTTP status codes that trigger an automatic retry. */
 export const RETRYABLE_STATUS_CODES = [429, 500, 502, 503, 504] as const;
+
+/**
+ * HTTP status codes that trigger an automatic retry of a request that starts
+ * billable work: the ones the API answers before starting it.
+ */
+export const BILLABLE_RETRYABLE_STATUS_CODES = [429, 503] as const;
 
 /** Default polling interval in milliseconds for async operations (2 seconds). */
 export const POLL_INTERVAL = 2_000;

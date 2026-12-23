@@ -2,7 +2,7 @@ import { APIResource } from '../resource.js';
 import type { APIClient } from '../core/api-client.js';
 import { DocuTrayError } from '../core/error.js';
 import { waitForCompletion } from '../core/polling.js';
-import { prepareFileUpload, prepareUrlUpload, prepareBase64Upload } from '../lib/files.js';
+import { prepareFileUploadAsync, prepareUrlUpload, prepareBase64Upload } from '../lib/files.js';
 import {
   isConversionComplete,
 } from '../types/convert.js';
@@ -10,6 +10,9 @@ import type { ConversionEnqueued, ConversionResult, ConversionStatus, ConvertPar
 import type { RequestOptions } from '../core/types.js';
 import type { RawResponse } from '../core/raw-response.js';
 import type { WaitOptions } from '../core/polling.js';
+
+/** @internal */
+const SYNC_PATH = '/api/convert';
 
 /** @internal */
 type ConversionEnqueuedWithWait = ConversionEnqueued & {
@@ -48,7 +51,7 @@ export class Convert extends APIResource {
    * @throws {@link DocuTrayError} if no file source is provided.
    */
   async run(params: ConvertParams, options?: Omit<RequestOptions, 'raw'>): Promise<ConversionResult> {
-    return this._run<ConversionResult>(params, '/api/convert', options) as Promise<ConversionResult>;
+    return this._run<ConversionResult>(params, SYNC_PATH, options) as Promise<ConversionResult>;
   }
 
   /**
@@ -59,7 +62,9 @@ export class Convert extends APIResource {
    * @returns The initial status with a `wait()` method that polls until the operation
    *   reaches `SUCCESS` or `ERROR` and resolves with that final status. `wait()` does
    *   not throw on `ERROR`: check `status` (and `error`) on the result. It rejects
-   *   only on timeout (`APITimeoutError`) or when a status request fails.
+   *   only on timeout (`APITimeoutError`, after 5 minutes by default) or when a status
+   *   request fails. A timeout does not cancel the work: keep checking with
+   *   {@link getStatus} instead of sending the document again, which is billed again.
    * @throws {@link DocuTrayError} if no file source is provided.
    *
    * @example
@@ -123,12 +128,13 @@ export class Convert extends APIResource {
     options?: RequestOptions,
   ): Promise<T | RawResponse<T>> {
     const { file, url, base64, contentType, filename, documentTypeCode, documentMetadata } = params;
+    const billable = { sync: path === SYNC_PATH };
 
     if (file) {
-      const { formData } = prepareFileUpload(file, { filename, contentType });
+      const { formData } = await prepareFileUploadAsync(file, { filename, contentType });
       formData.append('document_type_code', documentTypeCode);
       if (documentMetadata) formData.append('document_metadata', JSON.stringify(documentMetadata));
-      return this._client.post<T>(path, formData, options);
+      return this._client.postBillable<T>(path, formData, options, billable);
     }
 
     if (url) {
@@ -137,7 +143,7 @@ export class Convert extends APIResource {
         document_type_code: documentTypeCode,
       };
       if (documentMetadata) body.document_metadata = documentMetadata;
-      return this._client.post<T>(path, body, options);
+      return this._client.postBillable<T>(path, body, options, billable);
     }
 
     if (base64) {
@@ -146,7 +152,7 @@ export class Convert extends APIResource {
         document_type_code: documentTypeCode,
       };
       if (documentMetadata) body.document_metadata = documentMetadata;
-      return this._client.post<T>(path, body, options);
+      return this._client.postBillable<T>(path, body, options, billable);
     }
 
     throw new DocuTrayError('Must provide file, url, or base64');
@@ -171,7 +177,7 @@ class ConvertWithRawResponse {
   }
 
   async run(params: ConvertParams, options?: Omit<RequestOptions, 'raw'>): Promise<RawResponse<ConversionResult>> {
-    return this._run<ConversionResult>(params, '/api/convert', { ...options, raw: true }) as Promise<RawResponse<ConversionResult>>;
+    return this._run<ConversionResult>(params, SYNC_PATH, { ...options, raw: true }) as Promise<RawResponse<ConversionResult>>;
   }
 
   async runAsync(params: ConvertParams, options?: Omit<RequestOptions, 'raw'>): Promise<RawResponse<ConversionEnqueued>> {
