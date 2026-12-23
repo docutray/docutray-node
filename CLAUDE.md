@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Node.js/TypeScript SDK for the DocuTray API (document processing: OCR, identification, extraction, knowledge bases). This is the Node.js equivalent of the docutray Python SDK, following patterns from stripe-node and openai-node.
+Node.js/TypeScript SDK for the DocuTray API (document processing: OCR, identification, extraction, split, knowledge bases). This is the Node.js equivalent of the docutray Python SDK, following patterns from stripe-node and openai-node.
 
 ## Commands
 
@@ -14,24 +14,31 @@ npm test               # Run tests (vitest, single run)
 npm run test:watch     # Run tests in watch mode
 npm run test:coverage  # Run tests with coverage
 npm run lint           # ESLint on src/
-npm run typecheck      # tsc --noEmit
+npm run typecheck      # tsc on src/, tests/ and examples/
+npm run attw           # Check the types of the built package (run build first)
 ```
 
 ## Architecture
 
 3-layer pattern:
 
-- **Client Layer** (`src/client.ts`): Public `DocuTray` class with resource properties (convert, identify, documentTypes, steps, knowledgeBases)
+- **Client Layer** (`src/client.ts`): Public `DocuTray` class with resource properties (convert, identify, split, documentTypes, steps, knowledgeBases)
 - **Core Layer** (`src/core/`):
-  - `api-client.ts`: `APIClient` with retry logic, timeout handling, exponential backoff
+  - `api-client.ts`: `APIClient` with timeouts and retries. Requests that process a document go through `postBillable()`
+  - `retry.ts`: Which failures are retried, and the delay. See "Billable requests"
   - `error.ts`: Error hierarchy (`DocuTrayError`, `APIError` subclasses per HTTP status)
   - `pagination.ts`: Offset-based `Page<T>` with `hasNextPage()`, `nextPage()`, `toArray()`
   - `polling.ts`: `waitForCompletion()` for async operations
   - `raw-response.ts`: `RawResponse<T>` lazy-parsed wrapper (via `options.raw: true`)
   - `types.ts`: Shared types (`RequestOptions`, `ClientOptions`)
-- **Resource Layer** (`src/resources/`): API resources (Convert, Identify, DocumentTypes, Steps, KnowledgeBases) extending `APIResource` base class
+- **Resource Layer** (`src/resources/`): API resources (Convert, Identify, Split, DocumentTypes, Steps, KnowledgeBases) extending `APIResource` base class
 - **Types Layer** (`src/types/`): Type definitions for all API response/request shapes
-- **Lib Layer** (`src/lib/files.ts`): File handling utilities for multipart, URL, and base64 uploads
+- **Lib Layer** (`src/lib/files.ts`): File handling utilities for multipart, URL, and base64 uploads. Detects the file type from the first bytes (`sniffContentType()`)
+- **Split entry point** (`src/split/index.ts`): `docutray/split`, published as a separate export. Crops the segments of a split and needs the optional peer dependencies `pdf-lib` and `pdfjs-dist`
+
+### Billable requests
+
+A request that processes a document is billed, so sending it twice can charge twice. `shouldRetryBillable()` retries it only when it was never sent, or on 429 and 503. Do not retry it on a timeout, a lost connection, or 500, 502 and 504. Use `postBillable()` for any new endpoint that processes documents.
 
 ### Resource Patterns
 
@@ -53,8 +60,7 @@ npm run typecheck      # tsc --noEmit
 - TypeScript strict mode
 - camelCase for methods and properties
 - Async-only (Promises), no sync/async dual
-- Private modules prefixed with underscore (`_client.ts`, `_http.ts`)
-- Node.js 20+ required (native fetch/FormData)
+- Node.js 20+ required (native fetch/FormData). The built-in fetch cuts a response that takes more than 300 s to start, whatever the `timeout`
 - Each task should be independently testable
 - Include TypeScript types in all code tasks
 
