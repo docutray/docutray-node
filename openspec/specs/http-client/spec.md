@@ -25,22 +25,49 @@ The SDK SHALL export an `APIClient` class that accepts `ClientOptions` (apiKey, 
 - **THEN** the request SHALL include a `User-Agent` header matching `docutray-node/<VERSION>`
 
 ### Requirement: Request timeout via AbortController
-`APIClient` SHALL abort requests that exceed the configured timeout using `AbortController`. The default timeout SHALL be 60 seconds.
+`APIClient` SHALL abort requests that exceed the configured timeout using `AbortController`. The default timeout SHALL be 60 seconds, except in `convert.run()` and `identify.run()`, where it SHALL be 600 seconds. A timeout set in the client or in the call SHALL replace the default. When `fetch` reaches its own time limit first, the client SHALL also throw an `APITimeoutError`, whose message SHALL NOT state a time that did not elapse.
 
 #### Scenario: Request times out
 - **WHEN** a request takes longer than the configured timeout
 - **THEN** the client SHALL abort the request and throw an `APITimeoutError`
 
+#### Scenario: Default timeout of a synchronous conversion
+- **WHEN** `convert.run()` is called and neither the client nor the call sets a timeout
+- **THEN** the timeout SHALL be 600 seconds
+
+#### Scenario: Explicit timeout
+- **WHEN** the client or the call sets a timeout
+- **THEN** `convert.run()` and `identify.run()` SHALL use it instead of 600 seconds
+
 ### Requirement: Retry on failure
-`APIClient` SHALL retry failed requests according to the retry configuration (maxRetries, retryable status codes, connection errors). The default maxRetries SHALL be 2.
+`APIClient` SHALL retry failed requests according to the retry configuration (maxRetries, retryable status codes, connection errors). The default maxRetries SHALL be 2. Requests that start billable work follow the stricter rule in "Retry of billable requests".
 
 #### Scenario: Retry on 500
-- **WHEN** a request receives a 500 response and retries remain
+- **WHEN** a request that does not start billable work receives a 500 response and retries remain
 - **THEN** the client SHALL retry the request after the calculated delay
 
 #### Scenario: No retry on 400
 - **WHEN** a request receives a 400 response
 - **THEN** the client SHALL NOT retry and SHALL throw a `BadRequestError`
+
+### Requirement: Retry of billable requests
+Requests that start billable work (`convert.run()`, `convert.runAsync()`, `identify.run()`, `identify.runAsync()`, `split.create()` and `steps.runAsync()`, with or without `withRawResponse`) SHALL be retried only when the server did not start the work: the connection was never established (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN` or `UND_ERR_CONNECT_TIMEOUT`), or the status is 429 or 503. Any other failure, unknown errors included, SHALL NOT be retried, whatever `maxRetries` is, because sending the document again can be billed again. The status requests of `wait()` SHALL keep the general rule.
+
+#### Scenario: Timeout or connection lost after sending
+- **WHEN** a billable request times out, or its connection is lost after it was sent
+- **THEN** the client SHALL send it only once, and the error message SHALL say that sending the document again can be billed again
+
+#### Scenario: Response cut halfway
+- **WHEN** the body of a response to a billable request is cut, whatever its status
+- **THEN** the client SHALL NOT send the request again
+
+#### Scenario: 500, 502 or 504
+- **WHEN** a billable request receives a 500, 502 or 504
+- **THEN** the client SHALL NOT send the request again
+
+#### Scenario: Refused connection, 429 or 503
+- **WHEN** a billable request cannot connect, or receives a 429 or 503, and retries remain
+- **THEN** the client SHALL retry it after the calculated delay
 
 ### Requirement: Injectable fetch
 `APIClient` SHALL accept a custom `fetch` function via `ClientOptions` for testing and edge runtime support. If not provided, it SHALL use `globalThis.fetch`.

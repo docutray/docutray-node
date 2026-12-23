@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A `Buffer`, `ArrayBuffer` or `Blob` without filename or content type is sent with the type detected from its first bytes (PDF, PNG, JPEG, WebP, TIFF, GIF or BMP) and a matching default filename, such as `document.png`. Before, it was always sent as `application/pdf`. Unknown content still is.
-- `QuotaExceededInfo` declares `quota` and `error`, which the API sends. `limit`, which it never sent, is now optional and deprecated.
+- `QuotaExceededInfo` declares `quota` and `error`, which the API sends. `limit`, which it never sent, is now optional and deprecated: TypeScript code that reads it as a number, or builds this object without `quota`, may stop compiling.
 
 ## [0.5.0] - 2026-12-07
 
