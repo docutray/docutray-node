@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Changed
 
 - Requests that start billable work (`convert.run()`, `convert.runAsync()`, `identify.run()`, `identify.runAsync()`, `split.create()` and `steps.runAsync()`, with or without `withRawResponse`) are retried only when the server did not start the work: failure to connect (DNS failure, refused connection, unreachable host, connect timeout), 429 or 503. After a timeout, a lost connection, a response cut halfway or a 500, 502 or 504 they now fail at once, whatever `maxRetries` is; before, the document was sent again and could be billed up to `maxRetries + 1` times. Other requests, including status checks, keep their retries.
@@ -25,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A `Buffer`, `ArrayBuffer` or `Blob` without filename or content type is sent with the type detected from its first bytes (PDF, PNG, JPEG, WebP, TIFF, GIF or BMP) and a matching default filename, such as `document.png`. Before, it was always sent as `application/pdf`. Unknown content still is.
 - `QuotaExceededInfo` declares `quota` and `error`, which the API sends. `limit`, which it never sent, is now optional and deprecated: TypeScript code that reads it as a number, or builds this object without `quota`, may stop compiling.
+
+### Packaging
+
+- The package includes the MIT `LICENSE` file.
 
 ## [0.5.0] - 2026-12-07
 
