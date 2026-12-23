@@ -51,19 +51,24 @@ The SDK SHALL export an `APIClient` class that accepts `ClientOptions` (apiKey, 
 - **THEN** the client SHALL NOT retry and SHALL throw a `BadRequestError`
 
 ### Requirement: Retry of billable requests
-Requests that start billable work (`convert.run()`, `convert.runAsync()`, `identify.run()`, `identify.runAsync()`, `split.create()` and `steps.runAsync()`, with or without `withRawResponse`) SHALL be retried only when the server did not start the work: the connection was never established (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN` or `UND_ERR_CONNECT_TIMEOUT`), or the status is 429 or 503. Any other failure, unknown errors included, SHALL NOT be retried, whatever `maxRetries` is, because sending the document again can be billed again. The status requests of `wait()` SHALL keep the general rule.
+Requests that start billable work (`convert.run()`, `convert.runAsync()`, `identify.run()`, `identify.runAsync()`, `split.create()` and `steps.runAsync()`, with or without `withRawResponse`) SHALL be retried only when the server did not start the work: the connection was never established (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, `UND_ERR_CONNECT_TIMEOUT`, or `ENETUNREACH`, `EHOSTUNREACH` and `ETIMEDOUT` when the failed system call is `connect`; if several addresses were tried, all of them), or the status is 429 or 503. Any other failure, unknown errors included, SHALL NOT be retried, whatever `maxRetries` is, because sending the document again can be billed again. The status requests of `wait()` SHALL keep the general rule.
 
 #### Scenario: Timeout or connection lost after sending
 - **WHEN** a billable request times out, or its connection is lost after it was sent
 - **THEN** the client SHALL send it only once, and the error message SHALL say that sending the document again can be billed again
 
 #### Scenario: Response cut halfway
-- **WHEN** the body of a response to a billable request is cut, whatever its status
+- **WHEN** the body of a response to a billable request is cut, and its status is not 429 or 503
 - **THEN** the client SHALL NOT send the request again
+
+#### Scenario: 429 or 503 cut halfway
+- **WHEN** the body of a 429 or 503 is cut, and retries remain
+- **THEN** the client SHALL retry the request, because the server did not start the work
 
 #### Scenario: 500, 502 or 504
 - **WHEN** a billable request receives a 500, 502 or 504
 - **THEN** the client SHALL NOT send the request again
+- **AND** for a 502 or 504, the error message SHALL say that sending the document again can be billed again, with the same `body` and error class
 
 #### Scenario: Refused connection, 429 or 503
 - **WHEN** a billable request cannot connect, or receives a 429 or 503, and retries remain

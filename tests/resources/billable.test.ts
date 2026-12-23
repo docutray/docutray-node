@@ -52,6 +52,15 @@ const neverSent: Array<[string, unknown]> = [
   ['connection refused', fetchError({ code: 'ECONNREFUSED', syscall: 'connect' })],
   ['temporary DNS failure', fetchError({ code: 'EAI_AGAIN', syscall: 'getaddrinfo' })],
   ['connect timeout', fetchError({ code: 'UND_ERR_CONNECT_TIMEOUT' })],
+  ['unreachable network', fetchError({ code: 'ENETUNREACH', syscall: 'connect' })],
+  ['unreachable host', fetchError({ code: 'EHOSTUNREACH', syscall: 'connect' })],
+  ['connect timeout of the system', fetchError({ code: 'ETIMEDOUT', syscall: 'connect' })],
+  ['dual stack, no address reachable', new TypeError('fetch failed', {
+    cause: Object.assign(new AggregateError([
+      Object.assign(new Error('v4'), { code: 'ETIMEDOUT', syscall: 'connect' }),
+      Object.assign(new Error('v6'), { code: 'ENETUNREACH', syscall: 'connect' }),
+    ]), { code: 'ETIMEDOUT' }),
+  })],
   ['every address refused', new TypeError('fetch failed', {
     cause: new AggregateError([
       Object.assign(new Error('v6'), { code: 'ECONNREFUSED', syscall: 'connect' }),
@@ -63,7 +72,9 @@ const maybeSent: Array<[string, unknown]> = [
   ['connection closed after sending', fetchError({ code: 'UND_ERR_SOCKET' })],
   ['connection reset', fetchError({ code: 'ECONNRESET', syscall: 'read' })],
   ['write error', fetchError({ code: 'EPIPE', syscall: 'write' })],
-  ['socket timeout', fetchError({ code: 'ETIMEDOUT' })],
+  ['socket timeout', fetchError({ code: 'ETIMEDOUT', syscall: 'read' })],
+  ['timeout of an unknown call', fetchError({ code: 'ETIMEDOUT' })],
+  ['host unreachable while reading', fetchError({ code: 'EHOSTUNREACH', syscall: 'read' })],
   ['one address refused, another one unclear', new TypeError('fetch failed', {
     cause: Object.assign(new AggregateError([
       Object.assign(new Error('v6'), { code: 'ECONNREFUSED' }),
@@ -109,8 +120,12 @@ describe('billable requests', () => {
 
     it.each([402, 408, 500, 502, 504])('does not retry a %i', async (status) => {
       const { fetch, client } = setup(respond(status));
-      expect(await failure(call(client))).toBeInstanceOf(APIError);
+      const error = await failure(call(client));
+      expect(error).toBeInstanceOf(APIError);
+      expect((error as APIError).body).toEqual({ error: 'x' });
       expect(fetch).toHaveBeenCalledTimes(1);
+      // A 502 or 504 does not say whether the work goes on; the others do
+      expect(error.message.includes('can be billed again')).toBe(status === 502 || status === 504);
     });
 
     it.each(neverSent)('retries when the request was never sent: %s', async (_case, cause) => {
@@ -275,6 +290,11 @@ describe('billable requests over a real connection', () => {
     const { requests, error } = await count(onRequest, call, options);
     expect(error).toBeInstanceOf(DocuTrayError);
     expect(requests).toBe(1);
+  });
+
+  it('retries a 503 whose body is cut', async () => {
+    const { requests } = await count(cutBody('503 Service Unavailable'), run, { maxRetries: 1 });
+    expect(requests).toBe(2);
   });
 
   it('retries a refused connection', async () => {

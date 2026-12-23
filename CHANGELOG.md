@@ -9,10 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Requests that start billable work (`convert.run()`, `convert.runAsync()`, `identify.run()`, `identify.runAsync()`, `split.create()` and `steps.runAsync()`, with or without `withRawResponse`) are retried only when the server did not start the work: failure to connect (DNS failure, refused connection, connect timeout), 429 or 503. After a timeout, a lost connection, a response cut halfway or a 500, 502 or 504 they now fail at once, whatever `maxRetries` is; before, the document was sent again and could be billed up to `maxRetries + 1` times. Other requests, including status checks, keep their retries.
+- Requests that start billable work (`convert.run()`, `convert.runAsync()`, `identify.run()`, `identify.runAsync()`, `split.create()` and `steps.runAsync()`, with or without `withRawResponse`) are retried only when the server did not start the work: failure to connect (DNS failure, refused connection, unreachable host, connect timeout), 429 or 503. After a timeout, a lost connection, a response cut halfway or a 500, 502 or 504 they now fail at once, whatever `maxRetries` is; before, the document was sent again and could be billed up to `maxRetries + 1` times. Other requests, including status checks, keep their retries.
 - As a result, these methods can fail at the first attempt where a retry used to hide the failure. `runAsync()` and `split.create()` keep the 60 s timeout, which includes the upload: for large files over a slow network, pass a longer `timeout`.
 - `convert.run()` and `identify.run()` wait up to 600 s by default instead of 60 s. The `fetch` built into Node.js stops at 300 s; the README explains how to raise it. A `timeout` set in the client or in the call still takes precedence.
-- Errors that may leave a document being processed say that sending it again can be billed again.
+- In those requests, the error message of a timeout, a cancelled call, a lost connection, a 502 or a 504 says that the server may still be processing the document and that sending it again can be billed again. The message of a 500 does not change.
 - When `fetch` reaches its own time limit, the SDK throws an `APITimeoutError` (a subclass of the `APIConnectionError` thrown before).
 - A 402 throws the new `QuotaExceededError`, a subclass of the `APIError` thrown before.
 

@@ -204,8 +204,12 @@ export class APIClient {
           errorBody = await response.text().catch(() => null);
         }
 
-        const errorMessage =
+        let errorMessage =
           extractErrorMessage(errorBody) ?? `Request failed with status ${response.status}`;
+        // A proxy that stopped waiting: the server may still be working
+        if (billable && (response.status === 502 || response.status === 504)) {
+          errorMessage = errorMessage.replace(/\.$/, '') + billingNote;
+        }
 
         const apiError = APIError.generate(
           response.status,

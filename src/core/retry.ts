@@ -91,13 +91,16 @@ export function shouldRetry(
 
 /**
  * Error codes that only occur before the request is sent. An allowlist: others,
- * such as `ECONNRESET` or `ETIMEDOUT`, can also occur afterwards.
+ * such as `ECONNRESET`, can also occur afterwards.
  */
 const NOT_SENT_CODES: ReadonlySet<unknown> = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
 
+/** Codes that prove the same only when the system call that failed is `connect`. */
+const NOT_SENT_CONNECT_CODES: ReadonlySet<unknown> = new Set(['ENETUNREACH', 'EHOSTUNREACH', 'ETIMEDOUT']);
+
 /**
  * Returns `true` only when the error proves that the request never reached the
- * server (DNS failure, refused connection, connect timeout). Anything else,
+ * server (DNS failure, refused connection, unreachable host, connect timeout). Anything else,
  * including an unknown error, returns `false`.
  *
  * `fetch` reports a generic `TypeError` with the real error in `cause`, which
@@ -107,8 +110,9 @@ const NOT_SENT_CODES: ReadonlySet<unknown> = new Set(['ECONNREFUSED', 'ENOTFOUND
  */
 export function wasNeverSent(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  const { code, cause, errors } = error as Error & { code?: unknown; errors?: unknown };
+  const { code, syscall, cause, errors } = error as Error & Record<'code' | 'syscall' | 'errors', unknown>;
   if (Array.isArray(errors) && errors.length > 0) return errors.every(wasNeverSent);
+  if (syscall === 'connect' && NOT_SENT_CONNECT_CODES.has(code)) return true;
   return NOT_SENT_CODES.has(code) || (cause !== error && wasNeverSent(cause));
 }
 

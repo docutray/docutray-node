@@ -112,7 +112,7 @@ whether a second request could be billed:
 
 | Failure | `convert`, `identify`, `split.create()`, `steps.runAsync()` | Other requests, including status checks |
 |---|---|---|
-| Could not connect (DNS failure, refused connection, connect timeout) | Retried | Retried |
+| Could not connect (DNS failure, refused connection, unreachable host, connect timeout) | Retried | Retried |
 | 429, 503 | Retried | Retried |
 | 500, 502, 504 | **Not retried** | Retried |
 | Timeout, or connection lost after sending | **Not retried** | Retried |
