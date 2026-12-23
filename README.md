@@ -101,7 +101,7 @@ import { Agent } from 'undici';
 const dispatcher = new Agent({ headersTimeout: 600_000, bodyTimeout: 600_000 });
 const client = new DocuTray({
   apiKey: 'your-api-key',
-  fetch: (url, init) => fetch(url, { ...init, dispatcher } as RequestInit),
+  fetch: (url, init) => fetch(url, { ...init, dispatcher } as unknown as RequestInit),
 });
 ```
 
