@@ -33,10 +33,14 @@ export class APIConnectionError extends DocuTrayError {
 
 /**
  * Thrown when a request exceeds the configured timeout or is aborted.
+ *
+ * It does not cancel the work on the server. After a timeout in `convert`,
+ * `identify`, `split.create()` or `steps.runAsync()` the document may still be
+ * processed, and sending it again can be billed again.
  */
 export class APITimeoutError extends APIConnectionError {
-  constructor(message: string = 'Request timed out') {
-    super(message);
+  constructor(message: string = 'Request timed out', options?: { cause?: unknown }) {
+    super(message, options);
     this.name = 'APITimeoutError';
   }
 }
@@ -96,6 +100,8 @@ export class APIError extends DocuTrayError {
       }
       case 401:
         return new AuthenticationError(statusCode, body, message, headers);
+      case 402:
+        return new QuotaExceededError(statusCode, body, message, headers);
       case 403:
         return new PermissionDeniedError(statusCode, body, message, headers);
       case 404:
@@ -196,6 +202,49 @@ export class AuthenticationError extends APIError {
   ) {
     super(statusCode, body, message, headers);
     this.name = 'AuthenticationError';
+  }
+}
+
+/**
+ * Thrown on HTTP 402 Payment Required responses: the organization has used up
+ * its monthly page quota. Not to be confused with {@link RateLimitError} (429),
+ * which goes away after a short wait. It is never retried.
+ *
+ * @example
+ * ```ts
+ * try {
+ *   await client.convert.run({ file, documentTypeCode: 'invoice' });
+ * } catch (error) {
+ *   if (error instanceof QuotaExceededError) {
+ *     console.error(`${error.used} of ${error.quota} pages used, resets on ${error.resetDate}`);
+ *   }
+ * }
+ * ```
+ */
+export class QuotaExceededError extends APIError {
+  /** The `error` text of the response body. */
+  readonly error: string | undefined;
+  /** Pages included in the monthly quota. */
+  readonly quota: number | undefined;
+  /** Pages used in the current period. */
+  readonly used: number | undefined;
+  /** ISO 8601 date when the quota resets. */
+  readonly resetDate: string | undefined;
+
+  constructor(
+    statusCode: number,
+    body: unknown,
+    message: string,
+    headers: Headers,
+  ) {
+    super(statusCode, body, message, headers);
+    this.name = 'QuotaExceededError';
+
+    const info = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+    this.error = typeof info.error === 'string' ? info.error : undefined;
+    this.quota = typeof info.quota === 'number' ? info.quota : undefined;
+    this.used = typeof info.used === 'number' ? info.used : undefined;
+    this.resetDate = typeof info.resetDate === 'string' ? info.resetDate : undefined;
   }
 }
 

@@ -39,7 +39,7 @@ The SDK SHALL export a `VERSION` constant (string) matching the version in `pack
 - **THEN** it SHALL equal the `version` field from `package.json`
 
 ### Requirement: SDK constants
-The SDK SHALL export constants: `DEFAULT_BASE_URL` ("https://api.docutray.com/v1"), `DEFAULT_TIMEOUT` (60000ms), `DEFAULT_MAX_RETRIES` (2), `RETRYABLE_STATUS_CODES` ([429, 500, 502, 503, 504]), retry config defaults (initialDelay 500ms, maxDelay 8000ms, exponentialBase 2, jitterMin 0.25, jitterMax 0.5), polling defaults (interval 2000ms, timeout 300000ms).
+The SDK SHALL export constants: `DEFAULT_BASE_URL` ("https://api.docutray.com/v1"), `DEFAULT_TIMEOUT` (60000ms), `DEFAULT_SYNC_TIMEOUT` (600000ms, for `convert.run()` and `identify.run()`), `DEFAULT_MAX_RETRIES` (2), `RETRYABLE_STATUS_CODES` ([429, 500, 502, 503, 504]), `BILLABLE_RETRYABLE_STATUS_CODES` ([429, 503]), retry config defaults (initialDelay 500ms, maxDelay 8000ms, exponentialBase 2, jitterMin 0.25, jitterMax 0.5), polling defaults (interval 2000ms, timeout 300000ms).
 
 #### Scenario: Default timeout value
 - **WHEN** `DEFAULT_TIMEOUT` is accessed

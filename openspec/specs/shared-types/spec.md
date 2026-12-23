@@ -36,10 +36,10 @@ The SDK SHALL export a `RateLimitInfo` interface with properties: `limit` (numbe
 - **THEN** the result SHALL be assignable to `RateLimitInfo`
 
 ### Requirement: QuotaExceededInfo interface
-The SDK SHALL export a `QuotaExceededInfo` interface with properties: `limit` (number), `used` (number), `resetDate` (string, ISO 8601 timestamp).
+The SDK SHALL export a `QuotaExceededInfo` interface with properties: `quota` (number), `used` (number), `resetDate` (string, ISO 8601 timestamp), `error` (string, optional) and the deprecated `limit` (number, optional), which the API does not send.
 
 #### Scenario: Quota exceeded response
-- **WHEN** a 429 response includes quota details
+- **WHEN** a 402 response includes quota details
 - **THEN** the parsed body SHALL be assignable to `QuotaExceededInfo`
 
 ### Requirement: ErrorDetail interface

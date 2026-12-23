@@ -9,6 +9,7 @@ export { VERSION } from './lib/version.js';
 export {
   DEFAULT_BASE_URL,
   DEFAULT_TIMEOUT,
+  DEFAULT_SYNC_TIMEOUT,
   DEFAULT_MAX_RETRIES,
   RETRY_INITIAL_DELAY,
   RETRY_MAX_DELAY,
@@ -16,6 +17,7 @@ export {
   RETRY_JITTER_MIN,
   RETRY_JITTER_MAX,
   RETRYABLE_STATUS_CODES,
+  BILLABLE_RETRYABLE_STATUS_CODES,
   POLL_INTERVAL,
   POLL_TIMEOUT,
 } from './lib/constants.js';
@@ -54,6 +56,7 @@ export {
   BadRequestError,
   DSLValidationError,
   AuthenticationError,
+  QuotaExceededError,
   PermissionDeniedError,
   NotFoundError,
   ConflictError,

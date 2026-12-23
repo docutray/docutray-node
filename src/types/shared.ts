@@ -43,12 +43,17 @@ export interface RateLimitInfo {
 }
 
 /**
- * Quota exceeded details returned in 429 responses.
+ * Body of the 402 responses sent when the monthly page quota is used up. The
+ * SDK throws a {@link QuotaExceededError} with the same fields.
  */
 export interface QuotaExceededInfo {
-  /** The quota limit. */
-  limit: number;
-  /** How much of the quota has been used. */
+  /** Human-readable error message. */
+  error?: string;
+  /** Pages included in the monthly quota. */
+  quota: number;
+  /** @deprecated The API never sends it. Use `quota`. */
+  limit?: number;
+  /** Pages used in the current period. */
   used: number;
   /** ISO 8601 date when the quota resets. */
   resetDate: string;

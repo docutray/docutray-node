@@ -2,7 +2,7 @@ import { APIResource } from '../resource.js';
 import type { APIClient } from '../core/api-client.js';
 import { DocuTrayError } from '../core/error.js';
 import { waitForCompletion } from '../core/polling.js';
-import { prepareFileUpload, prepareUrlUpload, prepareBase64Upload } from '../lib/files.js';
+import { prepareFileUploadAsync, prepareUrlUpload, prepareBase64Upload } from '../lib/files.js';
 import { isSplitComplete } from '../types/split.js';
 import type { SplitEnqueued, SplitParams, SplitStatus } from '../types/split.js';
 import type { RequestOptions } from '../core/types.js';
@@ -121,17 +121,17 @@ export class Split extends APIResource {
 
     if (file) {
       if (documentMetadata) assertFlatMetadata(documentMetadata);
-      const { formData } = prepareFileUpload(file, { filename, contentType });
+      const { formData } = await prepareFileUploadAsync(file, { filename, contentType });
       formData.append('document_type_code_options', JSON.stringify(documentTypeCodeOptions));
       if (documentMetadata) formData.append('document_metadata', JSON.stringify(documentMetadata));
-      return this._client.post<T>(path, formData, options);
+      return this._client.postBillable<T>(path, formData, options, { sync: false });
     }
 
     const source = url ? prepareUrlUpload(url, contentType) : base64 ? prepareBase64Upload(base64, contentType) : null;
     if (!source) throw new DocuTrayError('Must provide file, url, or base64');
     const body: Record<string, unknown> = { ...source, document_type_code_options: documentTypeCodeOptions };
     if (documentMetadata) body.document_metadata = documentMetadata;
-    return this._client.post<T>(path, body, options);
+    return this._client.postBillable<T>(path, body, options, { sync: false });
   }
 }
 

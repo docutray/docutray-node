@@ -267,7 +267,7 @@ export class KnowledgeBases extends APIResource {
    *
    * @example
    * ```ts
-   * const result = await client.knowledgeBases.sync(knowledgeBaseId, { force: true }, { timeout: 600_000 });
+   * const result = await client.knowledgeBases.sync(knowledgeBaseId, { force: true }, { timeout: 300_000 });
    * ```
    */
   async sync(id: string, params?: KnowledgeBaseSyncParams, options?: Omit<RequestOptions, 'raw'>): Promise<SyncResult> {

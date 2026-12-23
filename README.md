@@ -64,18 +64,62 @@ const client = new DocuTray({
 
 ### Timeout
 
-Configure request timeouts (in milliseconds):
+Each attempt has a timeout, in milliseconds:
+
+| Method | Default |
+|---|---|
+| `convert.run()`, `identify.run()` | 600 s, but Node.js' `fetch` stops at **300 s** (see below) |
+| Every other method, including `runAsync()` and `split.create()` | 60 s, upload included |
+
+A timeout that you set, in the client or in one call, replaces the default:
 
 ```typescript
 const client = new DocuTray({
   apiKey: 'your-api-key',
-  timeout: 30_000, // 30 seconds
+  timeout: 120_000, // every method
+});
+
+// Only this call, for example to upload a large file over a slow network
+await client.convert.runAsync(
+  { file: readFileSync('large.pdf'), documentTypeCode: 'invoice' },
+  { timeout: 180_000 },
+);
+```
+
+**A timeout does not cancel the work.** The server may still process the
+document and bill it, and sending it again can be billed again. For long
+documents use [`runAsync()`](#async-operations), which answers with an id as soon
+as the document is queued.
+
+The `fetch` built into Node.js gives up after 300 s without a response, whatever
+timeout you set. If you need `run()` to wait longer, pass a `fetch` with a higher
+limit (`npm install undici@7`):
+
+```typescript
+import { Agent } from 'undici';
+
+const dispatcher = new Agent({ headersTimeout: 600_000, bodyTimeout: 600_000 });
+const client = new DocuTray({
+  apiKey: 'your-api-key',
+  fetch: (url, init) => fetch(url, { ...init, dispatcher } as RequestInit),
 });
 ```
 
 ### Retries
 
-Configure automatic retry behavior:
+Failed requests are retried with exponential backoff. What is retried depends on
+whether a second request could be billed:
+
+| Failure | `convert`, `identify`, `split.create()`, `steps.runAsync()` | Other requests, including status checks |
+|---|---|---|
+| Could not connect (DNS failure, refused connection, unreachable host, connect timeout) | Retried | Retried |
+| 429, 503 | Retried | Retried |
+| 500, 502, 504 | **Not retried** | Retried |
+| Timeout, or connection lost after sending | **Not retried** | Retried |
+| 402 (quota used up) and other 4xx | Not retried | Not retried |
+
+The first group is never retried when the server may have started the work, even
+with a higher `maxRetries`. `knowledgeBases.sync()` is not retried by default.
 
 ```typescript
 // Default: 2 retries with exponential backoff
@@ -100,11 +144,12 @@ DocuTrayError (base)
     ├── BadRequestError (400)
     │   └── DSLValidationError (400, DSL rules that do not compile)
     ├── AuthenticationError (401)
+    ├── QuotaExceededError (402, monthly page quota used up)
     ├── PermissionDeniedError (403)
     ├── NotFoundError (404)
     ├── ConflictError (409)
     ├── UnprocessableEntityError (422)
-    ├── RateLimitError (429)
+    ├── RateLimitError (429, too many requests in a short time)
     └── InternalServerError (5xx)
 ```
 
@@ -115,7 +160,9 @@ import DocuTray, {
   DocuTrayError,
   APIConnectionError,
   APIError,
+  APITimeoutError,
   AuthenticationError,
+  QuotaExceededError,
   RateLimitError,
   NotFoundError,
 } from 'docutray';
@@ -131,6 +178,8 @@ try {
 } catch (error) {
   if (error instanceof AuthenticationError) {
     console.error(`Invalid API key: ${error.message}`);
+  } else if (error instanceof QuotaExceededError) {
+    console.error(`${error.used} of ${error.quota} pages used. Resets on ${error.resetDate}`);
   } else if (error instanceof RateLimitError) {
     console.error(`Rate limited. Retry after ${error.retryAfter} seconds`);
   } else if (error instanceof NotFoundError) {
@@ -138,6 +187,9 @@ try {
   } else if (error instanceof APIError) {
     console.error(`API error ${error.statusCode}: ${error.message}`);
     console.error(`Request ID: ${error.requestId}`);
+  } else if (error instanceof APITimeoutError) {
+    // The document may still be processed and billed: do not just send it again
+    console.error(`Timed out: ${error.message}`);
   } else if (error instanceof APIConnectionError) {
     console.error(`Connection failed: ${error.message}`);
   } else if (error instanceof DocuTrayError) {
@@ -145,6 +197,9 @@ try {
   }
 }
 ```
+
+Do not confuse `QuotaExceededError` with `RateLimitError`: a rate limit goes away
+after `retryAfter` seconds, and the monthly quota on `resetDate`.
 
 ## Resources
 
@@ -175,7 +230,7 @@ const status = await client.convert.runAsync({
   file: readFileSync('large_document.pdf'),
   documentTypeCode: 'invoice',
 });
-console.log(`Conversion ID: ${status.conversion_id}`);
+console.log(`Conversion ID: ${status.conversion_id}`); // keep it to resume later
 
 // Poll until the conversion reaches SUCCESS or ERROR
 const final = await status.wait();
@@ -183,6 +238,10 @@ if (final.status === 'SUCCESS') {
   console.log(final.data);
 }
 ```
+
+`file` accepts a `Buffer`, an `ArrayBuffer`, a `Blob` or a `File`. Without
+`filename` or `contentType`, the SDK detects PDF, PNG, JPEG, WebP, TIFF, GIF and
+BMP from the first bytes, and sends anything else as PDF.
 
 #### Conversion validation
 
@@ -600,8 +659,8 @@ for (const item of results.data) {
 }
 
 // Regenerate embeddings. sync() waits until it finishes and is not retried
-// by default; pass a longer timeout for large knowledge bases
-await client.knowledgeBases.sync(kb.id, { force: true }, { timeout: 600_000 });
+// by default; pass a longer timeout for large knowledge bases (Node.js' fetch stops at 300 s)
+await client.knowledgeBases.sync(kb.id, { force: true }, { timeout: 300_000 });
 
 // Delete knowledge base (soft delete: update(kb.id, { isActive: true }) restores it)
 await client.knowledgeBases.delete(kb.id);
@@ -669,7 +728,7 @@ const status = await client.convert.runAsync({
 const final = await status.wait({
   onStatus: (s) => console.log(`Status: ${s.status}`),
   pollInterval: 2000,  // ms between polls
-  timeout: 300_000,    // maximum wait time in ms
+  timeout: 300_000,    // maximum wait time in ms (this is the default: 5 minutes)
 });
 
 if (final.status === 'SUCCESS') {
@@ -687,6 +746,23 @@ when `timeout` has elapsed; the check runs after each poll interval, so the
 rejection can come up to one `pollInterval` later. It also rejects with any
 error raised by a status poll itself (for example `NotFoundError`, a
 `RateLimitError` after retries, or `APIConnectionError`).
+
+**The 5-minute limit of `wait()` does not cancel the work.** Long documents can
+take longer. Keep the id and resume, even from another process, instead of
+sending the document again, which is billed again:
+
+```typescript
+import { isConversionComplete, waitForCompletion } from 'docutray';
+
+const resumed = await waitForCompletion({
+  getStatus: () => client.convert.getStatus(conversionId),
+  isComplete: isConversionComplete,
+  timeout: 3_600_000, // up to 1 hour
+});
+```
+
+`identify` and `steps` work the same way, with `isIdentificationComplete` and
+`isStepExecutionComplete`. `split` waits 30 minutes and has `split.wait(splitId)`.
 
 ## Type Safety
 

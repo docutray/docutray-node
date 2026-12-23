@@ -7,7 +7,7 @@
  *
  * const client = new DocuTray({
  *   apiKey: 'dt_my-api-key',
- *   timeout: 30_000,
+ *   timeout: 120_000,
  *   maxRetries: 3,
  * });
  * ```
@@ -17,9 +17,21 @@ export interface ClientOptions {
   apiKey: string;
   /** Base URL for API requests. Defaults to `https://app.docutray.com`. */
   baseURL?: string;
-  /** Request timeout in milliseconds. Defaults to `60000`. */
+  /**
+   * Request timeout in milliseconds, for every method. Defaults to `60000`, and
+   * to `600000` in `convert.run()` and `identify.run()`. Node.js' built-in
+   * `fetch` also gives up after 300 s without response headers.
+   *
+   * A timeout does not cancel the work on the server.
+   */
   timeout?: number;
-  /** Maximum number of retries on transient errors. Defaults to `2`. */
+  /**
+   * Maximum number of retries on transient errors. Defaults to `2`.
+   *
+   * Requests that start billable work (`convert`, `identify`, `split.create()`
+   * and `steps.runAsync()`) are retried only when the server did not start it:
+   * failure to connect, 429 or 503.
+   */
   maxRetries?: number;
   /** Custom `fetch` implementation. Defaults to `globalThis.fetch`. */
   fetch?: typeof globalThis.fetch;
@@ -35,7 +47,7 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Request timeout in milliseconds, overriding the client default. */
   timeout?: number;
-  /** Maximum retries for this specific request. */
+  /** Maximum retries for this specific request, with the same rules as {@link ClientOptions.maxRetries}. */
   maxRetries?: number;
   /**
    * When `true`, returns a {@link RawResponse} instead of the parsed body.

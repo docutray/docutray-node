@@ -35,6 +35,7 @@ The SDK SHALL export an `APIError` class extending `DocuTrayError` with properti
 The SDK SHALL export error classes for specific HTTP status codes:
 - `BadRequestError` (400)
 - `AuthenticationError` (401)
+- `QuotaExceededError` (402)
 - `PermissionDeniedError` (403)
 - `NotFoundError` (404)
 - `ConflictError` (409)
@@ -60,6 +61,13 @@ The SDK SHALL export error classes for specific HTTP status codes:
 #### Scenario: Rate limit with retry-after header
 - **WHEN** a 429 response includes a `retry-after` header with value `30`
 - **THEN** the `RateLimitError.retryAfter` property SHALL be `30`
+
+### Requirement: Quota exceeded error properties
+`QuotaExceededError` SHALL expose the properties of the response body: `error` (string | undefined), `quota` (number | undefined), `used` (number | undefined), `resetDate` (string | undefined). It SHALL NOT be retried.
+
+#### Scenario: 402 response
+- **WHEN** the API returns status 402 with `{ "error": "…", "quota": 100, "used": 100, "resetDate": "2027-01-01T00:00:00.000Z" }`
+- **THEN** a `QuotaExceededError` SHALL be thrown with those values
 
 ### Requirement: Error factory method
 `APIError` SHALL have a static `generate(statusCode, body, message, headers)` method that returns the appropriate error subclass based on the status code. Unknown status codes SHALL return a generic `APIError`.

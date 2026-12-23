@@ -33,7 +33,7 @@ The SDK SHALL export a `calculateRetryDelay()` function that computes retry dela
 - **THEN** the delay SHALL be at least 5000ms
 
 ### Requirement: Retry decision
-The SDK SHALL export a `shouldRetry()` function that returns `true` when: the attempt count is below `maxRetries`, AND the status code is in `RETRYABLE_STATUS_CODES` (429, 500, 502, 503, 504) OR the error is a connection error.
+The SDK SHALL export a `shouldRetry()` function that returns `true` when: the attempt count is below `maxRetries`, AND the status code is in `RETRYABLE_STATUS_CODES` (429, 500, 502, 503, 504) OR the error is a connection error. It SHALL NOT decide for requests that start billable work, which follow "Retry of billable requests" in the `http-client` spec.
 
 #### Scenario: Retryable status code
 - **WHEN** status code is 429 and attempts < maxRetries

@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Retry integration test
-Integration tests SHALL verify that retry logic works end-to-end through the `DocuTray` client. Tests SHALL use MSW handlers that return transient errors then succeed.
+Integration tests SHALL verify that retry logic works end-to-end through the `DocuTray` client. Tests SHALL use MSW handlers that return transient errors then succeed, on requests that do not start billable work: those are not retried after a 500.
 
 #### Scenario: Retry succeeds after transient failure
 - **WHEN** an MSW handler returns 500 on the first request and 200 on the second
